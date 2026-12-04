@@ -253,11 +253,22 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
 
         prs.each do |pr|
           semaphore.async do
-            pr["comments"] = []
-            iterate_pages(client, "issue_comments", pr["number"]) do |new_comment|
-              pr["comments"].concat(new_comment)
+            comments = []
+            missing_page = false
+            iterate_pages(client, "issue_comments", pr["number"]) do |page|
+              if page.nil?
+                missing_page = true
+              else
+                comments.concat(page)
+              end
             end
-            pr["comments"] = pr["comments"].map { |comment| stringify_keys_deep(comment.to_hash) }
+
+            if missing_page
+              Helper.log.warn "Omitting PR ##{pr['number']} from the changelog because GitHub returned incomplete comments needed to identify its release"
+              comments.clear
+            end
+            pr["comments_incomplete"] = missing_page
+            pr["comments"] = comments.map { |comment| stringify_keys_deep(comment.to_hash) }
           end
         end
 
