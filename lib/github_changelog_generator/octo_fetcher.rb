@@ -264,7 +264,7 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
             end
 
             if missing_page
-              Helper.log.warn "Ignoring incomplete GitHub comments for PR ##{pr['number']}"
+              Helper.log.warn "Omitting PR ##{pr['number']} from the changelog because GitHub returned incomplete comments needed to identify its release"
               comments.clear
             end
             pr["comments_incomplete"] = missing_page
