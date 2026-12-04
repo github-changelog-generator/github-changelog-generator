@@ -447,13 +447,13 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
         raise(MovedPermanentlyError, response.data[:url]) if response.status == 301
       end
 
-      yield(last_response.data)
+      yield(last_response.data) unless last_response.data.nil?
 
       if parent.nil?
         # The snail visits one leaf at a time:
         until (next_one = last_response.rels[:next]).nil?
           last_response = check_github_response { next_one.get }
-          yield(last_response.data)
+          yield(last_response.data) unless last_response.data.nil?
         end
       elsif (last = last_response.rels[:last])
         # OR we bring out the gatling gun:
@@ -463,7 +463,7 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
         (2..last_page).each do |page|
           parent.async do
             data = check_github_response { client.send(method, user_project, *arguments, page: page, **options) }
-            yield data
+            yield data unless data.nil?
           end
         end
       end
