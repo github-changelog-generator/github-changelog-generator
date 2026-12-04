@@ -1,5 +1,17 @@
 # Changelog
 
+## [v1.18.1](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.18.1)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.18.0...v1.18.1)
+
+- Skip GitHub API pages with missing response data while continuing to fetch later pages. Thanks to [devinlyons](https://github.com/devinlyons) for the original fix in [#1039](https://github.com/github-changelog-generator/github-changelog-generator/pull/1039).
+
+## [v1.18.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.18.0) (2026-03-18)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.17.0...v1.18.0)
+
+- Fix concurrent result collection, milestone tag lookup, release branch memoization, and handling of missing sections.
+
 ## [v1.17.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.17.0) (2026-03-13)
 
 [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.16.4...v1.17.0)
