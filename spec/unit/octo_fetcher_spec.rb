@@ -34,6 +34,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
       fetcher.fetch_comments_async([pr])
 
       expect(pr["comments"]).to eq([])
+      expect(pr["comments_incomplete"]).to be(true)
     end
 
     it "keeps complete comment pages in order" do
@@ -44,6 +45,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
       fetcher.fetch_comments_async([pr])
 
       expect(pr["comments"]).to eq([{ "body" => "older comment" }, { "body" => "newer comment" }])
+      expect(pr["comments_incomplete"]).to be(false)
     end
   end
 

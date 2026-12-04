@@ -267,6 +267,7 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
               Helper.log.warn "Ignoring incomplete GitHub comments for PR ##{pr['number']}"
               comments.clear
             end
+            pr["comments_incomplete"] = missing_page
             pr["comments"] = comments.map { |comment| stringify_keys_deep(comment.to_hash) }
           end
         end
