@@ -4,7 +4,7 @@
 
 [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.18.0...v1.18.1)
 
-- Skip GitHub API pages with missing response data while continuing to fetch later pages. Thanks to [devinlyons](https://github.com/devinlyons) for the original fix in [#1039](https://github.com/github-changelog-generator/github-changelog-generator/pull/1039).
+- Skip missing pages of pull request comments while continuing to fetch later comment pages. Thanks to [devinlyons](https://github.com/devinlyons) for the original report and fix in [#1039](https://github.com/github-changelog-generator/github-changelog-generator/pull/1039).
 
 ## [v1.18.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.18.0) (2026-03-18)
 

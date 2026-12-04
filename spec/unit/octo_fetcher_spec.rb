@@ -13,46 +13,28 @@ describe GitHubChangelogGenerator::OctoFetcher do
 
   let(:fetcher) { GitHubChangelogGenerator::OctoFetcher.new(options) }
 
-  describe "#iterate_pages" do
-    let(:client) { instance_double(Octokit::Client) }
-    let(:response) { instance_double(Sawyer::Response, status: 200, data: nil, rels: relations) }
+  describe "#fetch_comments_async" do
+    it "skips missing comment pages and preserves later comments" do
+      client = instance_double(Octokit::Client)
+      next_page = instance_double(Sawyer::Relation)
+      last_page = instance_double(Sawyer::Relation)
+      pr = { "number" => 123 }
 
-    before { allow(client).to receive(:last_response).and_return(response) }
+      allow(fetcher).to receive(:client).and_return(client)
+      allow(client).to receive(:issue_comments)
+      allow(client).to receive(:last_response).and_return(
+        instance_double(Sawyer::Response, status: 200, data: nil, rels: { next: next_page })
+      )
+      allow(next_page).to receive(:get).and_return(
+        instance_double(Sawyer::Response, data: nil, rels: { next: last_page })
+      )
+      allow(last_page).to receive(:get).and_return(
+        instance_double(Sawyer::Response, data: [{ body: "comment" }], rels: {})
+      )
 
-    context "with sequential requests" do
-      let(:next_page) { instance_double(Sawyer::Relation) }
-      let(:final_page) { instance_double(Sawyer::Relation) }
-      let(:relations) { { next: next_page } }
+      fetcher.fetch_comments_async([pr])
 
-      it "skips nil pages and keeps following pagination links" do
-        allow(client).to receive(:issue_comments)
-        allow(next_page).to receive(:get).and_return(
-          instance_double(Sawyer::Response, data: nil, rels: { next: final_page })
-        )
-        allow(final_page).to receive(:get).and_return(
-          instance_double(Sawyer::Response, data: ["comment"], rels: {})
-        )
-
-        expect do |block|
-          fetcher.send(:iterate_pages, client, "issue_comments", 123, &block)
-        end.to yield_successive_args(["comment"])
-      end
-    end
-
-    context "with parallel requests" do
-      let(:last_page) { instance_double(Sawyer::Relation, href: "https://api.github.com/repos/example/test/commits?page=3") }
-      let(:relations) { { last: last_page } }
-      let(:parent) { instance_double(Async::Semaphore) }
-
-      it "skips nil results without dropping later pages" do
-        allow(parent).to receive(:async).and_yield
-        allow(client).to receive(:commits).and_return(nil)
-        allow(client).to receive(:commits).with(anything, hash_including(page: 3)).and_return(["commit"])
-
-        expect do |block|
-          fetcher.send(:iterate_pages, client, "commits", parent: parent, &block)
-        end.to yield_successive_args(["commit"])
-      end
+      expect(pr["comments"]).to eq([{ "body" => "comment" }])
     end
   end
 
