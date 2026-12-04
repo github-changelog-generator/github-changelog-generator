@@ -10,6 +10,7 @@ jobs:
   test:
     runs-on: ${{matrix.os}}-latest
     strategy:
+      fail-fast: false
       matrix:
         os:
           - ubuntu
