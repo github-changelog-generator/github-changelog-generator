@@ -182,10 +182,18 @@ module GitHubChangelogGenerator
       exclude_issues_without_labels(filtered_issues)
     end
 
+    # Exclude issues closed as not planned, regardless of their labels.
+    # @param [Array] issues
+    # @return [Array] filtered issues
+    def exclude_not_planned_issues(issues)
+      issues.reject { |issue| issue["state_reason"] == "not_planned" }
+    end
+
     # Filter issues according labels
     # @return [Array] Filtered issues
     def get_filtered_issues(issues)
       issues = filter_array_by_labels(issues)
+      issues = exclude_not_planned_issues(issues)
       puts "Filtered issues: #{issues.count}" if options[:verbose]
       issues
     end
