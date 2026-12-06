@@ -6,12 +6,20 @@ require "uri"
 module GitHubChangelogGenerator
   class GitRemote
     class << self
-      def user_and_project
+      def user_and_project(github_site: nil)
+        host = URI.parse(github_site || "https://github.com").host&.downcase
+        return unless host
+
+        allowed_hosts = [host]
+        allowed_hosts << "ssh.github.com" if host == "github.com"
+
         remote_urls.each do |url|
-          pair = extract_user_and_project(url)
+          pair = extract_user_and_project(url, allowed_hosts)
           return pair if pair
         end
 
+        nil
+      rescue URI::InvalidURIError
         nil
       end
 
@@ -43,20 +51,16 @@ module GitHubChangelogGenerator
         [remote_name, remote_url]
       end
 
-      def extract_user_and_project(url)
-        extract_from_scp_url(url) || extract_from_uri(url)
-      end
+      def extract_user_and_project(url, allowed_hosts)
+        if (match = url.match(/\A[^@\/\s]+@(?<host>[^:\/\s]+):(?<path>.+)\z/))
+          return extract_from_path(match[:path]) if allowed_hosts.include?(match[:host].downcase)
 
-      def extract_from_scp_url(url)
-        match = url.match(/\A[^@\/\s]+@[^:\/\s]+:(?<path>.+)\z/)
-        return unless match
+          return
+        end
 
-        extract_from_path(match[:path])
-      end
-
-      def extract_from_uri(url)
         uri = URI.parse(url)
-        return if uri.host.nil? || uri.path.nil?
+        return unless %w[https http ssh git git+ssh].include?(uri.scheme)
+        return unless allowed_hosts.include?(uri.host&.downcase) && uri.path
 
         extract_from_path(uri.path)
       rescue URI::InvalidURIError

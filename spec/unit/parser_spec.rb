@@ -67,6 +67,17 @@ describe GitHubChangelogGenerator::Parser do
       end
     end
 
+    context "when GitHub Enterprise is configured" do
+      let(:argv) { ["--github-site", "https://ghe.example.com", "--config-file", "does_not_exist"] }
+
+      it "uses the configured site when inspecting remotes" do
+        allow(GitHubChangelogGenerator::GitRemote).to receive(:user_and_project)
+          .with(github_site: "https://ghe.example.com").and_return(user: "remote-user", project: "remote-project")
+
+        expect { described_class.parse_options(argv) }.to output(/remote-project/).to_stdout
+      end
+    end
+
     context "when only one required argument is given" do
       let(:argv) { ["--user", "cli-user", "--config-file", "does_not_exist"] }
 

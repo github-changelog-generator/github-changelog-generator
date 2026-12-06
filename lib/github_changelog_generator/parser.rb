@@ -92,7 +92,7 @@ module GitHubChangelogGenerator
       def fill_missing_user_and_project_from_remote!(options)
         return if options[:user] && options[:project]
 
-        remote_options = GitRemote.user_and_project
+        remote_options = GitRemote.user_and_project(github_site: options[:github_site])
         return unless remote_options
 
         options[:user] ||= remote_options[:user]

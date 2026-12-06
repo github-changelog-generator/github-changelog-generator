@@ -29,7 +29,7 @@ RSpec.describe GitHubChangelogGenerator::GitRemote do
 
     context "when the remote uses an HTTPS URL" do
       let(:git_config_output) do
-        "remote.origin.url https://github.example.com/octo-org/octo-repo.git\n"
+        "remote.origin.url https://github.com/octo-org/octo-repo.git\n"
       end
 
       it "extracts the owner and repository from the URL" do
@@ -37,6 +37,35 @@ RSpec.describe GitHubChangelogGenerator::GitRemote do
           user: "octo-org",
           project: "octo-repo"
         )
+      end
+    end
+
+    context "when origin points to a different hosting provider" do
+      let(:git_config_output) do
+        <<~OUTPUT
+          remote.origin.url git@gitlab.com:example/wrong.git
+          remote.upstream.url https://github.com/example/right.git
+        OUTPUT
+      end
+
+      it "uses the GitHub remote" do
+        expect(described_class.user_and_project).to eq(user: "example", project: "right")
+      end
+    end
+
+    context "when no remote matches the configured site" do
+      let(:git_config_output) { "remote.origin.url https://gitlab.com/example/wrong.git\n" }
+
+      it "returns nil" do
+        expect(described_class.user_and_project).to be_nil
+      end
+    end
+
+    context "when GitHub SSH uses port 443" do
+      let(:git_config_output) { "remote.origin.url ssh://git@ssh.github.com:443/example/project.git\n" }
+
+      it "recognizes GitHub's SSH host" do
+        expect(described_class.user_and_project).to eq(user: "example", project: "project")
       end
     end
 
@@ -70,8 +99,8 @@ RSpec.describe GitHubChangelogGenerator::GitRemote do
         "remote.origin.url https://ghe.example.com/prefix/octo-org/octo-repo.git\n"
       end
 
-      it "extracts the last two path segments as user and project" do
-        expect(described_class.user_and_project).to eq(
+      it "matches the configured site and extracts the last two path segments" do
+        expect(described_class.user_and_project(github_site: "https://ghe.example.com/prefix")).to eq(
           user: "octo-org",
           project: "octo-repo"
         )
