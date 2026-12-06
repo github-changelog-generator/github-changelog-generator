@@ -139,6 +139,38 @@ module GitHubChangelogGenerator
       end
 
       subject { described_class.new(options) }
+      context "when --no-issues is enabled" do
+        let(:options) do
+          Parser.default_options.merge(user: "owner", project: "repo", issues: false, verbose: false)
+        end
+        let(:issues) do
+          [
+            issue("summary", %w[release-summary bug], "Highlights of this release", "8"),
+            issue("ordinary issue", ["bug"], "", "9")
+          ]
+        end
+        let(:pull_requests) { [pr("fix a bug", ["bug"], "", "20")] }
+
+        it "renders summary bodies and PRs while omitting ordinary issues" do
+          changelog = subject.generate_entry_for_tag(
+            filtered_pull_requests, filtered_issues, "1.0.0", "1.0.0", Time.utc(2026, 12, 6), nil
+          )
+
+          expect(changelog).to include("Highlights of this release", "pr fix a bug")
+          expect(changelog).not_to include("issue ordinary issue", "issue summary")
+        end
+
+        context "when custom sections omit the summary" do
+          let(:options) do
+            super().merge(configure_sections: { "bugs" => { "labels" => ["bug"], "prefix" => "Bugs" } })
+          end
+
+          it "omits summary issues as well" do
+            expect(filtered_issues).to be_empty
+          end
+        end
+      end
+
       describe "include issues without labels" do
         let(:options) do
           Parser.default_options.merge(

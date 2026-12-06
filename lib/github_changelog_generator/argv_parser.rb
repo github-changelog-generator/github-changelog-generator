@@ -79,7 +79,7 @@ module GitHubChangelogGenerator
         opts.on("--pr-label LABEL", "Set up custom label for pull requests section. Default is \"**Merged pull requests:**\".") do |v|
           options[:merge_prefix] = v
         end
-        opts.on("--[no-]issues", "Include closed issues in changelog. Default is true.") do |v|
+        opts.on("--[no-]issues", "Include closed issues outside the release summary. Default is true.") do |v|
           options[:issues] = v
         end
         opts.on("--[no-]issues-wo-labels", "Include closed issues without labels in changelog. Default is true.") do |v|
