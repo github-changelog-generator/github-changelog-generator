@@ -40,6 +40,13 @@ module GitHubChangelogGenerator
       @content
     end
 
+    # Select issues that can still appear in a release summary with --no-issues.
+    def summary_issues(issues)
+      create_sections
+      labels = summary_sections.flat_map(&:labels)
+      issues.select { |issue| issue["labels"].any? { |label| labels.include?(label["name"]) } }
+    end
+
     def line_labels_for(issue)
       labels = if @options[:issue_line_labels] == ["ALL"]
                  issue["labels"]
@@ -153,6 +160,8 @@ module GitHubChangelogGenerator
       if @options[:issues]
         unmapped_issues = sort_labeled_issues(issues)
         add_unmapped_section(unmapped_issues)
+      else
+        sort_labeled_issues(issues, summary_sections)
       end
       if @options[:pulls]
         unmapped_pull_requests = sort_labeled_issues(pull_requests)
@@ -161,12 +170,16 @@ module GitHubChangelogGenerator
       nil
     end
 
+    def summary_sections
+      @sections.select { |section| section.name == "summary" && section.body_only }
+    end
+
     # Iterates through sections and sorts labeled issues into them based on
     # the label mapping. Returns any unmapped or unlabeled issues.
     #
     # @param [Array] issues Issues or pull requests.
     # @return [Array] Issues that were not mapped into any sections.
-    def sort_labeled_issues(issues)
+    def sort_labeled_issues(issues, sections = @sections)
       sorted_issues = []
       issues.each do |issue|
         label_names = issue["labels"].collect { |l| l["name"] }
@@ -176,7 +189,7 @@ module GitHubChangelogGenerator
         # user-defined order, or --configure-sections in user-defined order.
         # Ignore the order of the issue labels from github which cannot be
         # controlled by the user.
-        @sections.each do |section|
+        sections.each do |section|
           unless (section.labels & label_names).empty?
             section.issues << issue
             sorted_issues << issue

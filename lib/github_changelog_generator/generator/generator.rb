@@ -145,7 +145,8 @@ module GitHubChangelogGenerator
 
       @pull_requests = options[:pulls] ? get_filtered_pull_requests(pull_requests) : []
 
-      @issues = options[:issues] ? get_filtered_issues(issues) : []
+      issues = Entry.new(options).summary_issues(issues) unless options[:issues]
+      @issues = get_filtered_issues(issues)
 
       fetch_events_for_issues_and_pr
       detect_actual_closed_dates(@issues + @pull_requests)
