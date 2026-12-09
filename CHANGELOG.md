@@ -1,5 +1,13 @@
 # Changelog
 
+## [v1.19.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.19.0) (2026-12-09)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.18.1...v1.19.0)
+
+- Infer the GitHub owner and repository from a matching Git remote when omitted. [#1065](https://github.com/github-changelog-generator/github-changelog-generator/pull/1065)
+- Exclude issues closed as not planned from the changelog. [#1070](https://github.com/github-changelog-generator/github-changelog-generator/pull/1070)
+- Preserve release summaries when ordinary issues are disabled with `--no-issues`. [#1071](https://github.com/github-changelog-generator/github-changelog-generator/pull/1071)
+
 ## [v1.18.1](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.18.1)
 
 [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.18.0...v1.18.1)
