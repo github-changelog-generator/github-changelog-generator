@@ -23,7 +23,7 @@ module GitHubChangelogGenerator
     # @param [Array] filtered_tags is the list of filtered tags ordered from newest -> oldest
     # @return [Hash] key is the tag to output, value is an array of [Left Tag, Right Tag]
     # PRs to include in this section will be >= [Left Tag Date] and <= [Right Tag Date]
-    # rubocop:disable Style/For - for allows us to be more concise
+    # rubocop:disable Style/For -- for allows us to be more concise
     def build_tag_section_mapping(section_tags, filtered_tags)
       tag_mapping = {}
       for i in 0..(section_tags.length - 1)
@@ -138,7 +138,7 @@ module GitHubChangelogGenerator
       raise ChangelogGeneratorError, "Error: can't find tag #{tag}, specified with --due-tag option." if all_tags.none? { |t| t["name"] == tag }
 
       if (idx = all_tags.index { |t| t["name"] == tag }) > 0
-        all_tags[(idx + 1)..-1]
+        all_tags[(idx + 1)..]
       else
         []
       end

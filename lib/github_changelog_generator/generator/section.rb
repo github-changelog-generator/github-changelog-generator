@@ -99,7 +99,6 @@ module GitHubChangelogGenerator
       return line if !@options[:author] || issue["pull_request"].nil?
 
       user = user(issue["user"])
-      return "#{line} ({Null user})" unless user
 
       return "#{line} (#{user})" unless @options[:contributors_on_own_line]
 
@@ -119,7 +118,7 @@ module GitHubChangelogGenerator
     # @param [String] string
     # @return [String] encapsulated input string
     def encapsulate_string(string)
-      string = string.gsub('\\', '\\\\')
+      string = string.gsub("\\", "\\\\")
 
       ENCAPSULATED_CHARACTERS.each do |char|
         # Only replace char with escaped version if it isn't inside backticks (markdown inline code).

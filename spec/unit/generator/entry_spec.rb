@@ -120,7 +120,7 @@ module GitHubChangelogGenerator
 
       let(:pull_requests) do
         [
-          pr("no labels", [], "",  "20", "login" => "user1"),
+          pr("no labels", [], "", "20", "login" => "user1"),
           pr("breaking", ["breaking"], "", "23", "login" => "user5"),
           pr("enhancement", ["enhancement"], "",  "21", "login" => "user5"),
           pr("bug", ["bug"], "", "22", "login" => "user5"),
@@ -129,7 +129,7 @@ module GitHubChangelogGenerator
           pr("security", ["security"], "", "30", "login" => "user5"),
           pr("all the labels", %w[breaking enhancement bug deprecated removed security], "", "24", "login" => "user5"),
           pr("all the labels different order", %w[bug breaking enhancement security remove deprecated], "", "25", "login" => "user5"),
-          pr("some unmapped labels", %w[tests-fail bug], "",  "26", "login" => "user5"),
+          pr("some unmapped labels", %w[tests-fail bug], "", "26", "login" => "user5"),
           pr("no mapped labels", %w[docs maintenance], "", "27", "login" => "user5")
         ]
       end
@@ -237,6 +237,38 @@ module GitHubChangelogGenerator
           CHANGELOG
 
           expect(subject.generate_entry_for_tag(pull_requests, issues, "1.0.1", "1.0.1", Time.new(2017, 12, 4, 12, 0, 0, "+00:00").utc, "1.0.0")).to eq(changelog)
+        end
+      end
+
+      context "when --no-issues is enabled" do
+        let(:options) do
+          Parser.default_options.merge(user: "owner", project: "repo", issues: false, verbose: false)
+        end
+        let(:issues) do
+          [
+            issue("summary", %w[release-summary bug], "Highlights of this release", "8"),
+            issue("ordinary issue", ["bug"], "", "9")
+          ]
+        end
+        let(:pull_requests) { [pr("fix a bug", ["bug"], "", "20")] }
+
+        it "renders summary bodies and PRs while omitting ordinary issues" do
+          changelog = subject.generate_entry_for_tag(
+            filtered_pull_requests, filtered_issues, "1.0.0", "1.0.0", Time.utc(2026, 12, 6), nil
+          )
+
+          expect(changelog).to include("Highlights of this release", "pr fix a bug")
+          expect(changelog).not_to include("issue ordinary issue", "issue summary")
+        end
+
+        context "when custom sections omit the summary" do
+          let(:options) do
+            super().merge(configure_sections: { "bugs" => { "labels" => ["bug"], "prefix" => "Bugs" } })
+          end
+
+          it "omits summary issues as well" do
+            expect(filtered_issues).to be_empty
+          end
         end
       end
 

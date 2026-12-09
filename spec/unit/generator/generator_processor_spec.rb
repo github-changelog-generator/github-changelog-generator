@@ -136,6 +136,16 @@ module GitHubChangelogGenerator
 
           it { is_expected.to eq(expected_issues) }
         end
+
+        context "when an issue is closed as not planned" do
+          let(:completed_issue) { { "labels" => [], "state_reason" => "completed" } }
+          let(:not_planned_issue) { { "labels" => [], "state_reason" => "not_planned" } }
+          let(:labeled_not_planned_issue) { { "labels" => [good_label], "state_reason" => "not_planned" } }
+          let(:issues) { [completed_issue, not_planned_issue, labeled_not_planned_issue] }
+          let(:expected_issues) { [completed_issue] }
+
+          it { is_expected.to eq(expected_issues) }
+        end
       end
 
       describe "#find_issues_to_add" do

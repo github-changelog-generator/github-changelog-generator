@@ -127,23 +127,15 @@ module GitHubChangelogGenerator
       # skip if we are already at the oldest element
       return if idx == sorted_tags.size - 1
 
-      sorted_tags[idx - 1]
+      sorted_tags[idx + 1]
     end
 
     def tag_older_new_tag?(newer_tag_time, time)
-      if newer_tag_time.nil?
-        true
-      else
-        time <= newer_tag_time
-      end
+      newer_tag_time.nil? || time <= newer_tag_time
     end
 
     def tag_newer_old_tag?(older_tag_time, time)
-      if older_tag_time.nil?
-        true
-      else
-        time > older_tag_time
-      end
+      older_tag_time.nil? || time > older_tag_time
     end
 
     # Include issues with labels, specified in :include_labels
@@ -190,10 +182,18 @@ module GitHubChangelogGenerator
       exclude_issues_without_labels(filtered_issues)
     end
 
+    # Exclude issues closed as not planned, regardless of their labels.
+    # @param [Array] issues
+    # @return [Array] filtered issues
+    def exclude_not_planned_issues(issues)
+      issues.reject { |issue| issue["state_reason"] == "not_planned" }
+    end
+
     # Filter issues according labels
     # @return [Array] Filtered issues
     def get_filtered_issues(issues)
       issues = filter_array_by_labels(issues)
+      issues = exclude_not_planned_issues(issues)
       puts "Filtered issues: #{issues.count}" if options[:verbose]
       issues
     end

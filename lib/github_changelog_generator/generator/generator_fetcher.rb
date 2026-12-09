@@ -48,11 +48,10 @@ module GitHubChangelogGenerator
       prs_left = associate_tagged_prs(tags, prs, total)
       prs_left = associate_release_branch_prs(prs_left, total)
       prs_left = associate_rebase_comment_prs(tags, prs_left, total) if prs_left.any?
-      # PRs in prs_left will be untagged, not in release branch, and not
-      # rebased. They should not be included in the changelog as they probably
-      # have been merged to a branch other than the release branch.
-      @pull_requests -= prs_left
+
       Helper.log.info "Associating PRs with tags: #{total}/#{total}"
+
+      prs_left
     end
 
     # Associate merged PRs by the merge SHA contained in each tag. If the
@@ -80,17 +79,22 @@ module GitHubChangelogGenerator
             print("Associating PRs with tags: #{i}/#{total}\r") if @options[:verbose]
           end
         else
-          # Either there were no events or no merged event. Github's api can be
+          # Either there were no events or no merged event. GitHub's api can be
           # weird like that apparently. Check for a rebased comment before erroring.
-          no_events_pr = associate_rebase_comment_prs(tags, [pr], total)
-          raise StandardError, "No merge sha found for PR #{pr['number']} via the GitHub API" unless no_events_pr.empty?
-
-          found = true
-          i += 1
-          print("Associating PRs with tags: #{i}/#{total}\r") if @options[:verbose]
+          found = associate_pr_without_merge_event(tags, pr, total)
+          i += 1 if found
         end
         found
       end
+    end
+
+    def associate_pr_without_merge_event(tags, pull_request, total)
+      unassociated = associate_rebase_comment_prs(tags, [pull_request], total)
+      return false if pull_request["comments_incomplete"]
+
+      raise StandardError, "No merge sha found for PR #{pull_request['number']} via the GitHub API" unless unassociated.empty?
+
+      true
     end
 
     # Associate merged PRs by the HEAD of the release branch. If no
@@ -128,27 +132,35 @@ module GitHubChangelogGenerator
       # Any remaining PRs were not found in the list of tags by their merge
       # commit and not found in any specified release branch. Fallback to
       # rebased commit comment.
-      @fetcher.fetch_comments_async(prs_left)
+      pending = prs_left.reject { |pr| pr["comments_incomplete"] }
+      @fetcher.fetch_comments_async(pending) unless pending.empty?
       prs_left.reject do |pr|
-        found = false
-        if pr["comments"] && (rebased_comment = pr["comments"].reverse.find { |c| c["body"].match(%r{rebased commit: ([0-9a-f]{40})}i) })
-          rebased_sha = rebased_comment["body"].match(%r{rebased commit: ([0-9a-f]{40})}i)[1]
-          if (oldest_tag = tags.reverse.find { |tag| tag["shas_in_tag"].include?(rebased_sha) })
-            pr["first_occurring_tag"] = oldest_tag["name"]
-            found = true
-            i += 1
-          elsif sha_in_release_branch?(rebased_sha)
-            found = true
-            i += 1
-          else
-            raise StandardError, "PR #{pr['number']} has a rebased SHA comment but that SHA was not found in the release branch or any tags"
-          end
-          print("Associating PRs with tags: #{i}/#{total}\r") if @options[:verbose]
-        else
-          puts "Warning: PR #{pr['number']} merge commit was not found in the release branch or tagged git history and no rebased SHA comment was found"
-        end
-        found
+        next false if pr["comments_incomplete"]
+
+        next false unless associate_rebased_pr(tags, pr)
+
+        i += 1
+        print("Associating PRs with tags: #{i}/#{total}\r") if @options[:verbose]
+        true
       end
+    end
+
+    def associate_rebased_pr(tags, pull_request)
+      rebased_sha = (pull_request["comments"] || []).reverse_each.lazy.filter_map do |comment|
+        comment["body"][/rebased commit: ([0-9a-f]{40})/i, 1]
+      end.first
+      unless rebased_sha
+        puts "Warning: PR #{pull_request['number']} merge commit was not found in the release branch or tagged git history and no rebased SHA comment was found"
+        return false
+      end
+
+      if (oldest_tag = tags.reverse.find { |tag| tag["shas_in_tag"].include?(rebased_sha) })
+        pull_request["first_occurring_tag"] = oldest_tag["name"]
+        return true
+      end
+      return true if sha_in_release_branch?(rebased_sha)
+
+      raise StandardError, "PR #{pull_request['number']} has a rebased SHA comment but that SHA was not found in the release branch or any tags"
     end
 
     # Fill :actual_date parameter of specified issue by closed date of the commit, if it was closed by commit.
