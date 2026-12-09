@@ -13,6 +13,42 @@ describe GitHubChangelogGenerator::OctoFetcher do
 
   let(:fetcher) { GitHubChangelogGenerator::OctoFetcher.new(options) }
 
+  describe "#fetch_comments_async" do
+    let(:client) { instance_double(Octokit::Client) }
+    let(:pr) { { "number" => 123 } }
+    let(:next_page) { instance_double(Sawyer::Relation) }
+
+    before do
+      allow(fetcher).to receive(:client).and_return(client)
+      allow(client).to receive(:issue_comments)
+      allow(client).to receive(:last_response).and_return(
+        instance_double(Sawyer::Response, status: 200, data: [{ body: "older comment" }], rels: { next: next_page })
+      )
+    end
+
+    it "discards partial comments when a later page is missing" do
+      allow(next_page).to receive(:get).and_return(
+        instance_double(Sawyer::Response, data: nil, rels: {})
+      )
+
+      fetcher.fetch_comments_async([pr])
+
+      expect(pr["comments"]).to eq([])
+      expect(pr["comments_incomplete"]).to be(true)
+    end
+
+    it "keeps complete comment pages in order" do
+      allow(next_page).to receive(:get).and_return(
+        instance_double(Sawyer::Response, data: [{ body: "newer comment" }], rels: {})
+      )
+
+      fetcher.fetch_comments_async([pr])
+
+      expect(pr["comments"]).to eq([{ "body" => "older comment" }, { "body" => "newer comment" }])
+      expect(pr["comments_incomplete"]).to be(false)
+    end
+  end
+
   describe "#check_github_response" do
     context "when returns successfully" do
       it "returns block value" do

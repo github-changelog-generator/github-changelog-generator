@@ -1,5 +1,25 @@
 # Changelog
 
+## [v1.19.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.19.0) (2026-12-09)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.18.1...v1.19.0)
+
+- Infer the GitHub owner and repository from a matching Git remote when omitted. [#1065](https://github.com/github-changelog-generator/github-changelog-generator/pull/1065)
+- Exclude issues closed as not planned from the changelog. [#1070](https://github.com/github-changelog-generator/github-changelog-generator/pull/1070)
+- Preserve release summaries when ordinary issues are disabled with `--no-issues`. [#1071](https://github.com/github-changelog-generator/github-changelog-generator/pull/1071)
+
+## [v1.18.1](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.18.1)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.18.0...v1.18.1)
+
+- Warn when GitHub returns an incomplete list of pull request comments and avoid using that list to associate a pull request with a release. Thanks to [devinlyons](https://github.com/devinlyons) for the original report and fix in [#1039](https://github.com/github-changelog-generator/github-changelog-generator/pull/1039).
+
+## [v1.18.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.18.0) (2026-03-18)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.17.0...v1.18.0)
+
+- Fix concurrent result collection, milestone tag lookup, release branch memoization, and handling of missing sections.
+
 ## [v1.17.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.17.0) (2026-03-13)
 
 [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.16.4...v1.17.0)
