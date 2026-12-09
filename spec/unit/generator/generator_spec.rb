@@ -115,6 +115,17 @@ RSpec.describe GitHubChangelogGenerator::Generator do
       end
     end
 
+    it "leaves a PR with no merge event and incomplete comments unassociated" do
+      pr = { "number" => "23" }
+      allow(fake_fetcher).to receive(:fetch_comments_async).with([pr]) do
+        pr["comments"] = []
+        pr["comments_incomplete"] = true
+      end
+
+      expect(generator.send(:add_first_occurring_tag_to_prs, [], [pr])).to eq([pr])
+      expect(fake_fetcher).to have_received(:fetch_comments_async).once
+    end
+
     it "detects closed prs marked as rebased in the release branch" do
       prs = [{ "number" => "23", "comments" => [{ "body" => "rebased commit: #{sha(4)}" }] }]
       tags = [{ "name" => "v1.0", "shas_in_tag" => [sha(1), sha(2)] }]

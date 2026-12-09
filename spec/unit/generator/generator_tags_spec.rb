@@ -347,20 +347,27 @@ describe GitHubChangelogGenerator::Generator do
       let(:tags) { tags_from_strings ["2.0.0", "1.2.4", "1.2.3+build.1", "1.2.3-beta.1", "2.1.0"] }
       let(:sorted_tags) { tags_from_strings ["2.1.0", "2.0.0", "1.2.4", "1.2.3+build.1", "1.2.3-beta.1"] }
       it { is_expected.to be_a_kind_of(Array) }
-      it { is_expected.to match_array(sorted_tags) }
+      it { is_expected.to eq(sorted_tags) }
     end
     context "sort sorted semver tags" do
       let(:tags) { tags_from_strings ["2.1.0", "2.0.0", "1.2.4", "1.2.3+build.1", "1.2.3-beta.1"] }
 
       it { is_expected.to be_a_kind_of(Array) }
-      it { is_expected.to match_array(tags) }
+      it { is_expected.to eq(tags) }
+    end
+
+    context "with v prefixes, prereleases, build metadata, and other tags" do
+      let(:tags) { tags_from_strings %w[v1.2.3-rc.2 other v1.2.3+build.8 v1.2.3-rc.10 v1.2.3+build.1 1.2.3-beta 1.2.3-rc.1] }
+      let(:expected) { tags_from_strings %w[v1.2.3+build.8 v1.2.3+build.1 v1.2.3-rc.10 v1.2.3-rc.2 1.2.3-rc.1 1.2.3-beta other] }
+
+      it { is_expected.to eq(expected) }
     end
 
     context "sort non-semver tags" do
       let(:tags) { tags_from_strings %w[some_tag1 some_tag2] }
 
       it { is_expected.to be_a_kind_of(Array) }
-      it { is_expected.to match_array(tags) }
+      it { is_expected.to eq(tags) }
     end
   end
 end

@@ -30,7 +30,7 @@ module GitHubChangelogGenerator
     # @param [Array] filtered_tags is the list of filtered tags ordered from newest -> oldest
     # @return [Hash] key is the tag to output, value is an array of [Left Tag, Right Tag]
     # PRs to include in this section will be >= [Left Tag Date] and <= [Right Tag Date]
-    # rubocop:disable Style/For - for allows us to be more concise
+    # rubocop:disable Style/For -- for allows us to be more concise
     def build_tag_section_mapping(section_tags, filtered_tags)
       tag_mapping = {}
       for i in 0..(section_tags.length - 1)
@@ -60,17 +60,23 @@ module GitHubChangelogGenerator
       end.reverse!
     end
 
-    # Sort all tags by semantic version
+    # Sort valid semantic versions newest first; keep other tags in their original order.
     def sort_tags_by_semantic_version(tags)
       puts "Sorting tags by semantic version..." if options[:verbose]
-      tags.sort_by! do |x|
-        name_of_tag = x.fetch("name")
-        parts = name_of_tag.split("-")
-        main_parts = parts[0].split(".")
-        pre_release_parts = parts[1] ? parts[1].split(".") : []
-        build_metadata_parts = parts[2] ? parts[2].split(".") : []
-        [main_parts.map(&:to_i), pre_release_parts, build_metadata_parts]
-      end.reverse!
+      versions, other_tags = tags.partition { |tag| semantic_version_parts(tag.fetch("name")) }
+      versions.sort! do |left, right|
+        semantic_version_parts(right.fetch("name")) <=> semantic_version_parts(left.fetch("name"))
+      end
+      tags.replace(versions + other_tags)
+    end
+
+    def semantic_version_parts(name)
+      match = name.match(/\Av?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z/)
+      return unless match
+
+      prerelease = match[4]
+      identifiers = (prerelease || "").split(".").map { |part| part.match?(/\A\d+\z/) ? [0, part.to_i] : [1, part] }
+      [match[1].to_i, match[2].to_i, match[3].to_i, prerelease ? 0 : 1, identifiers]
     end
 
     # Returns date for given GitHub Tag hash

@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
-require "github_changelog_generator/helper"
-require "github_changelog_generator/argv_parser"
-require "github_changelog_generator/parser_file"
-require "github_changelog_generator/file_parser_chooser"
+require_relative "helper"
+require_relative "argv_parser"
+require_relative "parser_file"
+require_relative "file_parser_chooser"
+require_relative "git_remote"
 
 module GitHubChangelogGenerator
   class Parser
@@ -21,21 +22,12 @@ module GitHubChangelogGenerator
           parser.new(options).parse!(argv)
         end
 
+        fill_missing_user_and_project_from_remote!(options)
         abort_if_user_and_project_not_given!(options)
 
         options.print_options
 
         options
-      end
-
-      def abort_if_user_and_project_not_given!(options)
-        return if options[:user] && options[:project]
-
-        warn "Configure which user and project to work on."
-        warn "Options --user and --project, or settings to that effect. See --help for more."
-        warn ArgvParser.banner
-
-        Kernel.abort
       end
 
       # @return [Options] Default options
@@ -84,6 +76,28 @@ module GitHubChangelogGenerator
           config_file: ".github_changelog_generator",
           tag_order: "date"
         )
+      end
+
+      private
+
+      def abort_if_user_and_project_not_given!(options)
+        return if options[:user] && options[:project]
+
+        warn "Configure which user and project to work on."
+        warn "Use --user and --project, set them in the config file, or run inside a git checkout with a configured remote."
+        warn ArgvParser.banner
+
+        Kernel.abort
+      end
+
+      def fill_missing_user_and_project_from_remote!(options)
+        return if options[:user] && options[:project]
+
+        remote_options = GitRemote.user_and_project(github_site: options[:github_site])
+        return unless remote_options
+
+        options[:user] ||= remote_options[:user]
+        options[:project] ||= remote_options[:project]
       end
     end
   end
