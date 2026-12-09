@@ -9,7 +9,14 @@ module GitHubChangelogGenerator
 
       all_tags = @fetcher.fetch_all_tags
       fetch_tags_dates(all_tags) # Creates a Hash @tag_times_hash
-      all_sorted_tags = sort_tags_by_date(all_tags)
+      all_sorted_tags = []
+      if options[:tag_order].nil? || options[:tag_order] == "date"
+        all_sorted_tags = sort_tags_by_date(all_tags)
+      elsif options[:tag_order] == "semver"
+        all_sorted_tags = sort_tags_by_semantic_version(all_tags)
+      else
+        raise ChangelogGeneratorError, "unknown tag ordering method"
+      end
 
       @sorted_tags   = filter_included_tags(all_sorted_tags)
       @sorted_tags   = filter_excluded_tags(@sorted_tags)
@@ -47,10 +54,30 @@ module GitHubChangelogGenerator
 
     # Sort all tags by date, newest to oldest
     def sort_tags_by_date(tags)
-      puts "Sorting tags..." if options[:verbose]
+      puts "Sorting tags by date..." if options[:verbose]
       tags.sort_by! do |x|
         get_time_of_tag(x)
       end.reverse!
+    end
+
+    # Sort valid semantic versions newest first; keep other tags in their original order.
+    def sort_tags_by_semantic_version(tags)
+      puts "Sorting tags by semantic version..." if options[:verbose]
+      versions, other_tags = tags.partition { |tag| semantic_version_parts(tag.fetch("name")) }
+      versions = versions.each_with_index.sort do |(left, left_index), (right, right_index)|
+        comparison = semantic_version_parts(right.fetch("name")) <=> semantic_version_parts(left.fetch("name"))
+        comparison.zero? ? left_index <=> right_index : comparison
+      end.map(&:first)
+      tags.replace(versions + other_tags)
+    end
+
+    def semantic_version_parts(name)
+      match = name.match(/\Av?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?\z/)
+      return unless match
+
+      prerelease = match[4]
+      identifiers = (prerelease || "").split(".").map { |part| part.match?(/\A\d+\z/) ? [0, part.to_i] : [1, part] }
+      [match[1].to_i, match[2].to_i, match[3].to_i, prerelease ? 0 : 1, identifiers]
     end
 
     # Returns date for given GitHub Tag hash
