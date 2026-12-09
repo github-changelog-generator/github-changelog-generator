@@ -10,7 +10,7 @@ module GitHubChangelogGenerator
       all_tags = @fetcher.fetch_all_tags
       fetch_tags_dates(all_tags) # Creates a Hash @tag_times_hash
       all_sorted_tags = []
-      if options[:tag_order] == "date"
+      if options[:tag_order].nil? || options[:tag_order] == "date"
         all_sorted_tags = sort_tags_by_date(all_tags)
       elsif options[:tag_order] == "semver"
         all_sorted_tags = sort_tags_by_semantic_version(all_tags)
@@ -64,9 +64,10 @@ module GitHubChangelogGenerator
     def sort_tags_by_semantic_version(tags)
       puts "Sorting tags by semantic version..." if options[:verbose]
       versions, other_tags = tags.partition { |tag| semantic_version_parts(tag.fetch("name")) }
-      versions.sort! do |left, right|
-        semantic_version_parts(right.fetch("name")) <=> semantic_version_parts(left.fetch("name"))
-      end
+      versions = versions.each_with_index.sort do |(left, left_index), (right, right_index)|
+        comparison = semantic_version_parts(right.fetch("name")) <=> semantic_version_parts(left.fetch("name"))
+        comparison.zero? ? left_index <=> right_index : comparison
+      end.map(&:first)
       tags.replace(versions + other_tags)
     end
 
