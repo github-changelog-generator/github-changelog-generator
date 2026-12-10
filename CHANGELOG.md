@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased](https://github.com/github-changelog-generator/github-changelog-generator/tree/HEAD)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.19.0...HEAD)
+
+**Merged pull requests:**
+
+- Add contributors on own line option [\#1004](https://github.com/github-changelog-generator/github-changelog-generator/pull/1004) ([finalburn](https://github.com/finalburn))
+
 ## [v1.19.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.19.0) (2026-12-09)
 
 [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.18.1...v1.19.0)
