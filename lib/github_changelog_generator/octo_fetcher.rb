@@ -485,7 +485,22 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     # @return [Object] returns exactly the same, what you put in the block, but wrap it with begin-rescue block
     # @param [Proc] block
     def check_github_response
-      yield
+      ssl_retries = 0
+      begin
+        yield
+      rescue Faraday::SSLError => e
+        raise unless e.message.match?(/unexpected eof while reading/i) && ssl_retries < 2
+
+        ssl_retries += 1
+        delay = 2**(ssl_retries - 1)
+        Helper.log.warn("GitHub connection closed unexpectedly; retrying in #{delay}s")
+        if (task = Async::Task.current?)
+          task.sleep(delay)
+        else
+          sleep(delay)
+        end
+        retry
+      end
     rescue MovedPermanentlyError => e
       fail_with_message(e, "The repository has moved, update your configuration")
     rescue Octokit::TooManyRequests => e

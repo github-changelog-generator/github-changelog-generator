@@ -56,6 +56,41 @@ describe GitHubChangelogGenerator::OctoFetcher do
       end
     end
 
+    context "when the TLS connection closes unexpectedly" do
+      before { allow(fetcher).to receive(:sleep) }
+
+      it "retries and returns the successful response" do
+        attempts = 0
+        result = fetcher.send(:check_github_response) do
+          attempts += 1
+          raise Faraday::SSLError, "SSL_read: unexpected eof while reading" if attempts < 3
+
+          :ok
+        end
+
+        expect(result).to eq(:ok)
+        expect(attempts).to eq(3)
+      end
+
+      it "raises after two retries" do
+        attempts = 0
+        expect do
+          fetcher.send(:check_github_response) do
+            attempts += 1
+            raise Faraday::SSLError, "SSL_read: unexpected eof while reading"
+          end
+        end.to raise_error(Faraday::SSLError)
+        expect(attempts).to eq(3)
+      end
+
+      it "does not retry certificate validation errors" do
+        expect(fetcher).not_to receive(:sleep)
+        expect do
+          fetcher.send(:check_github_response) { raise Faraday::SSLError, "certificate verify failed" }
+        end.to raise_error(Faraday::SSLError)
+      end
+    end
+
     context "when raises Octokit::Unauthorized" do
       it "aborts" do
         expect(fetcher).to receive(:sys_abort).with("Error: wrong GitHub token")
