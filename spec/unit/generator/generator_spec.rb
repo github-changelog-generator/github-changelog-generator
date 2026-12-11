@@ -24,6 +24,20 @@ RSpec.describe GitHubChangelogGenerator::Generator do
     CREDIT
   end
 
+  context "when the header is empty" do
+    let(:header) { "" }
+
+    it "preserves Markdown line breaks while removing the previous credit" do
+      log = +"#{content}\n\n#{footer}"
+
+      expect(generator.send(:remove_old_fixed_string, log)).to eq content
+    end
+
+    it "does not prepend blank lines" do
+      expect(generator.send(:insert_fixed_string, content.dup)).to eq "#{content}\n\n#{footer}"
+    end
+  end
+
   context "when the given base file has previously appended template messages" do
     describe "#remove_old_fixed_string" do
       it "removes old template headers and footers" do
