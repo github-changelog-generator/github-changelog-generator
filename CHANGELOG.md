@@ -1,12 +1,15 @@
 # Changelog
 
-## [Unreleased](https://github.com/github-changelog-generator/github-changelog-generator/tree/HEAD)
+## [v1.19.1](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.19.1) (2026-12-12)
 
-[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.19.0...HEAD)
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.19.0...v1.19.1)
 
-**Merged pull requests:**
-
-- Add contributors on own line option [\#1004](https://github.com/github-changelog-generator/github-changelog-generator/pull/1004) ([finalburn](https://github.com/finalburn))
+- Retry GitHub requests after transient TLS read errors with an unexpected EOF. [#1074](https://github.com/github-changelog-generator/github-changelog-generator/pull/1074)
+- Preserve Markdown line breaks when the changelog header is empty. [#1075](https://github.com/github-changelog-generator/github-changelog-generator/pull/1075)
+- Keep older releases when `--due-tag` points to the newest tag. [#1077](https://github.com/github-changelog-generator/github-changelog-generator/pull/1077)
+- Avoid a crash when `--since-commit` excludes a parent commit. [#1078](https://github.com/github-changelog-generator/github-changelog-generator/pull/1078)
+- Add `--contributors-on-own-line` to display PR authors on a separate line. [#1004](https://github.com/github-changelog-generator/github-changelog-generator/pull/1004) ([finalburn](https://github.com/finalburn))
+- Add regression tests for label links in issue lines. [#1076](https://github.com/github-changelog-generator/github-changelog-generator/pull/1076)
 
 ## [v1.19.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.19.0) (2026-12-09)
 
