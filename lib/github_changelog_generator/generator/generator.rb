@@ -163,8 +163,8 @@ module GitHubChangelogGenerator
     # @param log [String] Old lines are fixed
     def remove_old_fixed_string(log)
       log.gsub!(/#{Regexp.escape(@options[:frontmatter])}/, "") if @options[:frontmatter]
-      log.gsub!(/#{Regexp.escape(@options[:header])}\n{,2}/, "") if @options[:header].present?
-      log.gsub!(/\n{,2}#{Regexp.escape(CREDIT_LINE)}/, "") # Remove old credit lines
+      log.gsub!(/#{Regexp.escape(@options[:header])}(?:\r?\n){,2}/, "") if @options[:header].present?
+      log.gsub!(/(?:\r?\n){,2}#{Regexp.escape(CREDIT_LINE.chomp)}(?:\r?\n|\z)/, "")
       log
     end
 

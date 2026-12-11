@@ -40,6 +40,19 @@ RSpec.describe GitHubChangelogGenerator::Generator do
 
   context "when the given base file has previously appended template messages" do
     describe "#remove_old_fixed_string" do
+      it "removes a credit at end of file without a final newline" do
+        log = +"#{content}\n\n#{footer.chomp}"
+
+        expect(generator.send(:remove_old_fixed_string, log)).to eq content
+      end
+
+      it "removes a CRLF header and credit without rewriting the release body" do
+        body = content.gsub("\n", "\r\n")
+        log = +"#{header}\r\n\r\n#{body}\r\n\r\n#{footer.chomp}\r\n"
+
+        expect(generator.send(:remove_old_fixed_string, log)).to eq body
+      end
+
       it "removes old template headers and footers" do
         log = +"#{header}\n\n#{header}\n#{header}#{content}\n\n#{footer}\n#{footer}#{footer}"
 
