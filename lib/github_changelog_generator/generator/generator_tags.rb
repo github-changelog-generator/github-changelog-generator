@@ -135,13 +135,10 @@ module GitHubChangelogGenerator
     def filter_due_tag(all_tags)
       return all_tags unless (tag = due_tag)
 
-      raise ChangelogGeneratorError, "Error: can't find tag #{tag}, specified with --due-tag option." if all_tags.none? { |t| t["name"] == tag }
+      idx = all_tags.index { |t| t["name"] == tag }
+      raise ChangelogGeneratorError, "Error: can't find tag #{tag}, specified with --due-tag option." unless idx
 
-      if (idx = all_tags.index { |t| t["name"] == tag }) > 0
-        all_tags[(idx + 1)..]
-      else
-        []
-      end
+      all_tags[(idx + 1)..]
     end
 
     # @param [Array] all_tags all tags

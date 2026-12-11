@@ -124,6 +124,13 @@ describe GitHubChangelogGenerator::Generator do
       it_behaves_like "a section mapping"
     end
 
+    context "when the newest tag is the exclusive upper bound" do
+      let(:options) { { since_tag: "6", due_tag: "8" } }
+      let(:expected_mapping) { { tag_with_name("7") => [tag_with_name("6"), tag_with_name("7")] } }
+
+      it_behaves_like "a section mapping"
+    end
+
     context "with since and due" do
       let(:options) { { since_tag: "2", due_tag: "5" } }
       let(:expected_mapping) do
