@@ -180,6 +180,20 @@ describe GitHubChangelogGenerator::OctoFetcher do
       allow(fetcher).to receive(:commits).and_return(commits)
     end
 
+    context "when --since-commit excludes some parents" do
+      let(:commits) do
+        [
+          { sha: "0", parents: [{ sha: "missing" }, { sha: "1" }] },
+          { sha: "1", parents: [{ sha: "older" }] }
+        ]
+      end
+
+      it "follows available merge parents and stops at the history boundary" do
+        fetcher.fetch_tag_shas([tag0])
+        expect(tag0["shas_in_tag"]).to eq(Set.new(%w[0 1]))
+      end
+    end
+
     it "should find all shas with single parents" do
       fetcher.fetch_tag_shas([tag1])
       expect(tag1["shas_in_tag"]).to eq(Set.new(%w[1 2 3 4 5]))
