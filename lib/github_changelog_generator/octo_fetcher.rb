@@ -409,14 +409,22 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
           next
         else
           shas.add(commit[:sha])
-          commit[:parents].each do |p|
-            queue.push(@graph[p[:sha]]) unless shas.include?(p[:sha])
-          end
+          enqueue_parents(commit, queue, shas)
         end
       end
 
       @commits_in_tag_cache[sha] = shas
       shas
+    end
+
+    def enqueue_parents(commit, queue, shas)
+      commit[:parents].each do |parent|
+        next if shas.include?(parent[:sha])
+
+        # --since-commit can leave parents outside the fetched history.
+        parent_commit = @graph[parent[:sha]]
+        queue.push(parent_commit) if parent_commit
+      end
     end
 
     # @param [Object] indata
