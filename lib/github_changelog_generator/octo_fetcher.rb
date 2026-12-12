@@ -36,6 +36,7 @@ module GitHubChangelogGenerator
       @since        = @options[:since]
       @http_cache   = @options[:http_cache]
       @commits      = []
+      @commits_by_sha = {}
       @branches     = nil
       @graph        = nil
       @client = nil
@@ -107,37 +108,14 @@ module GitHubChangelogGenerator
 
     # Returns the number of pages for a API call
     #
-    # @return [Integer] number of pages for this API call in total
-    # @param [Object] request_options
-    # @param [Object] method
-    # @param [Object] client
-    def calculate_pages(client, method, request_options)
-      # Makes the first API call so that we can call last_response
-      check_github_response do
-        client.send(method, user_project, DEFAULT_REQUEST_OPTIONS.merge(request_options))
-      end
-
-      last_response = client.last_response
-
-      if (last_pg = last_response.rels[:last])
-        querystring_as_hash(last_pg.href)["page"].to_i
-      else
-        1
-      end
-    end
-
     # Fill input array with tags
     #
     # @return [Array <Hash>] array of tags in repo
     def github_fetch_tags
       tags = []
-      page_i = 0
-      count_pages = calculate_pages(client, "tags", {})
-
       iterate_pages(client, "tags") do |new_tags|
-        page_i += PER_PAGE_NUMBER
-        print_in_same_line("Fetching tags... #{page_i}/#{count_pages * PER_PAGE_NUMBER}")
         tags.concat(new_tags)
+        print_in_same_line("Fetching tags... #{tags.length}")
       end
       print_empty_line
 
@@ -164,13 +142,9 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     def fetch_closed_issues_and_pr
       print "Fetching closed issues...\r" if @options[:verbose]
       issues = []
-      page_i = 0
-      count_pages = calculate_pages(client, "issues", closed_pr_options)
-
       iterate_pages(client, "issues", **closed_pr_options) do |new_issues|
-        page_i += PER_PAGE_NUMBER
-        print_in_same_line("Fetching issues... #{page_i}/#{count_pages * PER_PAGE_NUMBER}")
         issues.concat(new_issues)
+        print_in_same_line("Fetching issues... #{issues.length}")
         break if @options[:max_issues] && issues.length >= @options[:max_issues]
       end
       print_empty_line
@@ -188,14 +162,9 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       pull_requests = []
       options = { state: "closed" }
 
-      page_i = 0
-      count_pages = calculate_pages(client, "pull_requests", options)
-
       iterate_pages(client, "pull_requests", **options) do |new_pr|
-        page_i += PER_PAGE_NUMBER
-        log_string = "Fetching merged dates... #{page_i}/#{count_pages * PER_PAGE_NUMBER}"
-        print_in_same_line(log_string)
         pull_requests.concat(new_pr)
+        print_in_same_line("Fetching merged dates... #{pull_requests.length}")
       end
       print_empty_line
 
@@ -295,20 +264,10 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     # @param [String] commit_id the SHA of a commit to fetch
     # @return [Hash]
     def fetch_commit(commit_id)
-      found = commits.find do |commit|
-        commit["sha"] == commit_id
-      end
-      if found
-        stringify_keys_deep(found.to_hash)
-      else
-        client = self.client
-
-        # cache miss; don't add to @commits because unsure of order.
-        check_github_response do
-          commit = client.commit(user_project, commit_id)
-          commit = stringify_keys_deep(commit.to_hash)
-          commit
-        end
+      @commits_by_sha.fetch(commit_id) do
+        found = commits.find { |commit| commit["sha"] == commit_id }
+        commit = found || check_github_response { client.commit(user_project, commit_id) }
+        @commits_by_sha[commit_id] = stringify_keys_deep(commit.to_hash)
       end
     end
 
