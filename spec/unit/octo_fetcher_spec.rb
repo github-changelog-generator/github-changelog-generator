@@ -144,6 +144,21 @@ describe GitHubChangelogGenerator::OctoFetcher do
   end
 
   describe "#fetch_all_tags" do
+    it "requests the first page only once and keeps the following page" do
+      client = instance_double(Octokit::Client)
+      next_page = instance_double(Sawyer::Relation)
+      allow(fetcher).to receive(:client).and_return(client)
+      expect(client).to receive(:tags).once
+      allow(client).to receive(:last_response).and_return(
+        instance_double(Sawyer::Response, status: 200, data: [{ name: "v2" }], rels: { next: next_page })
+      )
+      allow(next_page).to receive(:get).and_return(
+        instance_double(Sawyer::Response, data: [{ name: "v1" }], rels: {})
+      )
+
+      expect(fetcher.fetch_all_tags).to eq([{ "name" => "v2" }, { "name" => "v1" }])
+    end
+
     context "when github_fetch_tags returns tags" do
       it "returns tags" do
         mock_tags = ["tag"]
@@ -596,6 +611,15 @@ describe GitHubChangelogGenerator::OctoFetcher do
   end
 
   describe "#fetch_commit" do
+    it "reuses a successful lookup outside the fetched branch history" do
+      client = instance_double(Octokit::Client)
+      allow(fetcher).to receive_messages(client: client, commits: [])
+      expect(client).to receive(:commit).with("github-changelog-generator/changelog_test", "abc").once
+                                        .and_return({ sha: "abc" })
+
+      expect(Array.new(2) { fetcher.fetch_commit("abc") }).to eq([{ "sha" => "abc" }, { "sha" => "abc" }])
+    end
+
     context "when API call is valid", :vcr do
       it "returns commit" do
         event = { "id" => 357_462_189,
