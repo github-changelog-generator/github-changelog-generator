@@ -8,11 +8,9 @@ module GitHubChangelogGenerator
       due_tag
 
       all_tags = @fetcher.fetch_all_tags
-      fetch_tags_dates(all_tags) # Creates a Hash @tag_times_hash
-      all_sorted_tags = sort_tags_by_date(all_tags)
-
-      @sorted_tags   = filter_included_tags(all_sorted_tags)
-      @sorted_tags   = filter_excluded_tags(@sorted_tags)
+      selected_tags = filter_excluded_tags(filter_included_tags(all_tags))
+      fetch_tags_dates(selected_tags)
+      @sorted_tags   = sort_tags_by_date(selected_tags)
       @filtered_tags = get_filtered_tags(@sorted_tags)
       @tag_section_mapping = build_tag_section_mapping(@filtered_tags, @filtered_tags)
 
