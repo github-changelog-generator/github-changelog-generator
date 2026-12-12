@@ -91,6 +91,48 @@ describe GitHubChangelogGenerator::OctoFetcher do
       end
     end
 
+    context "when GitHub throttles requests" do
+      def rate_limit_error(status, body, headers = {})
+        Octokit::Error.from_response(status: status, body: body, response_headers: headers)
+      end
+
+      it "honors Retry-After on a 429 response" do
+        error = rate_limit_error(429, "Too many requests", "Retry-After" => "17")
+        expect(fetcher).to receive(:sleep).with(17)
+        operation = [error, :ok]
+
+        result = fetcher.send(:check_github_response) do
+          response = operation.shift
+          raise response if response.is_a?(Exception)
+
+          response
+        end
+        expect(result).to eq(:ok)
+      end
+
+      it "backs off twice and propagates a persistent secondary limit" do
+        error = rate_limit_error(403, "You have exceeded a secondary rate limit")
+        expect(fetcher).to receive(:sleep).with(60).ordered
+        expect(fetcher).to receive(:sleep).with(120).ordered
+
+        expect do
+          fetcher.send(:check_github_response) { raise error }
+        end.to raise_error(Octokit::TooManyRequests)
+      end
+
+      it "waits for the primary limit reset if the remaining quota is zero" do
+        allow(Time).to receive(:now).and_return(Time.at(100))
+        error = rate_limit_error(403, "API rate limit exceeded",
+                                 "x-ratelimit-remaining" => "0", "x-ratelimit-reset" => "200")
+        expect(fetcher).to receive(:sleep).with(101)
+        expect(fetcher).to receive(:sleep).with(202)
+
+        expect do
+          fetcher.send(:check_github_response) { raise error }
+        end.to raise_error(Octokit::TooManyRequests)
+      end
+    end
+
     context "when raises Octokit::Unauthorized" do
       it "aborts" do
         expect(fetcher).to receive(:sys_abort).with("Error: wrong GitHub token")
@@ -99,7 +141,8 @@ describe GitHubChangelogGenerator::OctoFetcher do
     end
 
     context "when raises Octokit::Forbidden" do
-      it "sleeps and retries and then aborts" do
+      it "aborts without retrying" do
+        expect(fetcher).not_to receive(:sleep)
         expect(fetcher).to receive(:sys_abort).with("Exceeded retry limit")
         fetcher.send(:check_github_response) { raise(Octokit::Forbidden) }
       end

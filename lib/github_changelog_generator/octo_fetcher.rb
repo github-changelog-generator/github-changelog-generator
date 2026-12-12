@@ -15,7 +15,7 @@ module GitHubChangelogGenerator
   class OctoFetcher
     PER_PAGE_NUMBER = 100
     MAXIMUM_CONNECTIONS = 50
-    MAX_FORBIDDEN_RETRIES = 100
+    MAX_RATE_LIMIT_RETRIES = 2
     CHANGELOG_GITHUB_TOKEN = "CHANGELOG_GITHUB_TOKEN"
     GH_RATE_LIMIT_EXCEEDED_MSG = "Warning: Can't finish operation: GitHub API rate limit exceeded, changelog may be " \
     "missing some issues. You can limit the number of issues fetched using the `--max-issues NUM` argument."
@@ -453,6 +453,7 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     # @param [Proc] block
     def check_github_response
       ssl_retries = 0
+      rate_limit_retries = 0
       begin
         yield
       rescue Faraday::SSLError => e
@@ -461,30 +462,51 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
         ssl_retries += 1
         delay = 2**(ssl_retries - 1)
         Helper.log.warn("GitHub connection closed unexpectedly; retrying in #{delay}s")
-        if (task = Async::Task.current?)
-          task.sleep(delay)
-        else
-          sleep(delay)
-        end
+        wait_before_retry(delay)
+        retry
+      rescue Octokit::ClientError => e
+        raise unless rate_limited?(e)
+        raise if rate_limit_retries >= MAX_RATE_LIMIT_RETRIES
+
+        delay = rate_limit_delay(e, rate_limit_retries)
+        rate_limit_retries += 1
+        Helper.log.warn("GitHub API rate limit reached; retrying in #{delay}s")
+        wait_before_retry(delay)
         retry
       end
     rescue MovedPermanentlyError => e
       fail_with_message(e, "The repository has moved, update your configuration")
-    rescue Octokit::TooManyRequests => e
-      resets_in = client.rate_limit.resets_in
-      Helper.log.error("#{e.class} #{e.message}; sleeping for #{resets_in}s...")
-
-      if (task = Async::Task.current?)
-        task.sleep(resets_in)
-      else
-        sleep(resets_in)
-      end
-
-      retry
     rescue Octokit::Forbidden => e
+      raise if rate_limited?(e)
+
       fail_with_message(e, "Exceeded retry limit")
     rescue Octokit::Unauthorized => e
       fail_with_message(e, "Error: wrong GitHub token")
+    end
+
+    def rate_limited?(error)
+      error.is_a?(Octokit::TooManyRequests) || error.is_a?(Octokit::AbuseDetected) ||
+        (error.instance_of?(Octokit::ClientError) && error.response_status.to_i == 429)
+    end
+
+    def rate_limit_delay(error, retries)
+      headers = (error.response_headers || {}).transform_keys { |name| name.to_s.downcase.tr("_", "-") }
+      retry_after = Integer(headers["retry-after"], exception: false)
+      reset_at = Integer(headers["x-ratelimit-reset"], exception: false)
+
+      waits = []
+      waits << retry_after if retry_after&.positive?
+      waits << [reset_at - Time.now.to_i + 1, 1].max if headers["x-ratelimit-remaining"].to_s == "0" && reset_at
+
+      (waits.max || 60) * (2**retries)
+    end
+
+    def wait_before_retry(delay)
+      if (task = Async::Task.current?)
+        task.sleep(delay)
+      else
+        sleep(delay)
+      end
     end
 
     # Presents the exception, and the aborts with the message.
