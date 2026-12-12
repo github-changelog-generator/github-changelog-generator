@@ -146,6 +146,10 @@ future-release=5.0.0
 since-tag=1.0.0
 ```
 
+To include the first line of issue and pull request descriptions in the changelog,
+run `github_changelog_generator --issue-line-body` or set `issue-line-body=true`
+in the params file.
+
 ### GitHub token
 
 GitHub only allows **50 unauthenticated requests per hour**.
