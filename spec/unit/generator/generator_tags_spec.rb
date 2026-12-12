@@ -42,7 +42,7 @@ describe GitHubChangelogGenerator::Generator do
 
   describe "#tag_section_mapping" do
     let(:all_tags) { tags_from_strings(%w[8 7 6 5 4 3 2 1]) }
-    let(:sorted_tags) { all_tags }
+    let(:selected_tags) { all_tags }
 
     let(:default_options) { GitHubChangelogGenerator::Parser.default_options.merge(verbose: false) }
     let(:options) { {} }
@@ -50,8 +50,8 @@ describe GitHubChangelogGenerator::Generator do
 
     before do
       allow_any_instance_of(GitHubChangelogGenerator::OctoFetcher).to receive(:fetch_all_tags).and_return(all_tags)
-      allow(generator).to receive(:fetch_tags_dates).with(all_tags)
-      allow(generator).to receive(:sort_tags_by_date).with(all_tags).and_return(sorted_tags)
+      allow(generator).to receive(:fetch_tags_dates).with(selected_tags)
+      allow(generator).to receive(:sort_tags_by_date).with(selected_tags).and_return(selected_tags)
       generator.fetch_and_filter_tags
     end
 
@@ -144,6 +144,8 @@ describe GitHubChangelogGenerator::Generator do
     end
 
     context "with excluded tags" do
+      let(:selected_tags) { tags_from_strings(%w[8 6 4 3 1]) }
+
       context "as a list of strings" do
         let(:options) { { exclude_tags: %w[2 5 7] } }
 
@@ -161,6 +163,19 @@ describe GitHubChangelogGenerator::Generator do
 
         it_behaves_like "a changelog with some exclusions"
       end
+    end
+
+    context "with an include filter and a lower bound" do
+      let(:options) { { include_tags_regex: "[2468]", since_tag: "4" } }
+      let(:selected_tags) { tags_from_strings(%w[8 6 4 2]) }
+      let(:expected_mapping) do
+        {
+          tag_with_name("8") => [tag_with_name("6"), tag_with_name("8")],
+          tag_with_name("6") => [tag_with_name("4"), tag_with_name("6")]
+        }
+      end
+
+      it_behaves_like "a section mapping"
     end
   end
 
