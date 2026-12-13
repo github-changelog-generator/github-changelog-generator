@@ -167,14 +167,9 @@ You can set an environment variable by running the following command at the prom
 
     export CHANGELOG_GITHUB_TOKEN="«your-40-digit-github-token»"
 
-So, if you get a message like this:
-
-``` markdown
-API rate limit exceeded for github_username.
-See: https://developer.github.com/v3/#rate-limiting
-```
-
-It's time to create this token! (Or, wait an hour for GitHub to reset your unauthenticated request limit.)
+If you see `Cannot list tags for owner/project (HTTP 404)`, check the repository
+name and owner. For a private repository, verify that the token's account can
+open the repository and that the token grants access to its contents.
 
 ## Migrating from a manual changelog
 

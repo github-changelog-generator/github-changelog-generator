@@ -187,6 +187,16 @@ describe GitHubChangelogGenerator::OctoFetcher do
   end
 
   describe "#fetch_all_tags" do
+    it "explains repository access when GitHub returns 404 for the tag list" do
+      client = instance_double(Octokit::Client)
+      allow(fetcher).to receive(:client).and_return(client)
+      allow(client).to receive(:tags).and_raise(Octokit::NotFound)
+
+      expect { fetcher.fetch_all_tags }.to raise_error(
+        SystemExit, %r{github-changelog-generator/changelog_test.*404.*private.*token}i
+      )
+    end
+
     it "requests the first page only once and keeps the following page" do
       client = instance_double(Octokit::Client)
       next_page = instance_double(Sawyer::Relation)
@@ -654,6 +664,14 @@ describe GitHubChangelogGenerator::OctoFetcher do
   end
 
   describe "#fetch_commit" do
+    it "leaves individual commit lookup failures to the caller" do
+      client = instance_double(Octokit::Client)
+      allow(fetcher).to receive_messages(client: client, commits: [])
+      allow(client).to receive(:commit).and_raise(Octokit::NotFound)
+
+      expect { fetcher.fetch_commit("missing") }.to raise_error(Octokit::NotFound)
+    end
+
     it "reuses a successful lookup outside the fetched branch history" do
       client = instance_double(Octokit::Client)
       allow(fetcher).to receive_messages(client: client, commits: [])

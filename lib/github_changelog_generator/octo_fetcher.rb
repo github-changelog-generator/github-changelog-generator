@@ -99,6 +99,9 @@ module GitHubChangelogGenerator
       print "Fetching tags...\r" if @options[:verbose]
 
       check_github_response { github_fetch_tags }
+    rescue Octokit::NotFound
+      sys_abort("Cannot list tags for #{user_project} (HTTP 404). Check the repository owner and name. " \
+                "If the repository is private, verify that your token has read access to it.")
     end
 
     def get_all_tags # rubocop:disable Naming/AccessorMethodName
@@ -106,8 +109,6 @@ module GitHubChangelogGenerator
       fetch_all_tags
     end
 
-    # Returns the number of pages for a API call
-    #
     # Fill input array with tags
     #
     # @return [Array <Hash>] array of tags in repo
