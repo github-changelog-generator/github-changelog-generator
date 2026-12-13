@@ -1,0 +1,76 @@
+# frozen_string_literal: true
+
+require "tempfile"
+
+module GitHubChangelogGenerator
+  RSpec.describe Generator, "incremental generation" do
+    let(:cutoff) { Time.utc(2026, 1, 1) }
+    let(:old) { cutoff - 3600 }
+    let(:requested) { [] }
+    let(:fetcher) { instance_double(OctoFetcher) }
+
+    def item(number, updated, milestone = nil)
+      { "number" => number, "title" => "Item #{number}", "labels" => [], "updated_at" => updated,
+        "closed_at" => updated || cutoff + 1, "milestone" => milestone }
+    end
+
+    def generate(*flags)
+      options = Parser.parse_options(%w[--user org --project repo --no-verbose --config-file missing] + ["--base", ""] + flags)
+      described_class.new(options).compound_changelog
+    end
+
+    before do
+      allow(OctoFetcher).to receive(:new).and_return(fetcher)
+      allow(fetcher).to receive(:fetch_all_tags) { %w[v2 v1].map { |name| { "name" => name } } }
+      allow(fetcher).to receive(:fetch_date_of_tag) { |tag| tag["name"] == "v1" ? cutoff : cutoff + 3600 }
+      allow(fetcher).to receive(:oldest_commit).and_return("sha" => "root")
+      allow(fetcher).to receive(:fetch_closed_issues_and_pr) do
+        issues = [item(1, old), item(2, cutoff), item(3, nil), item(4, old, "title" => "v2", "state" => "closed")]
+        prs = [5, 6, 7].map { |n| item(n, old).merge("pull_request" => {}) }
+        [issues, prs]
+      end
+      allow(fetcher).to receive(:fetch_closed_pull_requests).and_return(
+        [5, 6, 7].map { |n| { "number" => n, "merged_at" => old, "merge_commit_sha" => n == 7 ? nil : n.to_s } }
+      )
+      allow(fetcher).to receive(:fetch_tag_shas) do |tags|
+        tags.each { |tag| tag["shas_in_tag"] = tag["name"] == "v1" ? %w[5] : %w[5 6 7] }
+      end
+      allow(fetcher).to receive(:fetch_events_async) do |items|
+        requested << items.map { |i| i["number"] }
+        items.each do |i|
+          i["events"] = i["pull_request"] ? [{ "event" => "merged", "commit_id" => i["number"].to_s }] : [{ "event" => "closed" }]
+        end
+      end
+      allow(fetcher).to receive(:fetch_commit).and_return("commit" => { "author" => { "date" => old } })
+    end
+
+    it "keeps later merges, missing metadata, milestones and timestamps at the boundary" do
+      full = generate("--since-tag", "v1")
+      fast = generate("--since-tag", "v1", "--incremental")
+      expect(requested).to eq([[1, 2, 3, 4, 5, 6, 7], [2, 3, 4, 6, 7]])
+      expect(fast).to include("Item 4", "Item 6", "Item 7")
+      expect(fast).to eq(full)
+    end
+
+    it "uses the base file's tag and preserves its manual notes" do
+      Tempfile.create do |file|
+        file.write("## [v1]\n\nManual notes\n")
+        file.flush
+        full = generate("--base", file.path)
+        expect(generate("--base", file.path, "--incremental")).to eq(full)
+        expect(full).to include("Manual notes")
+        expect(requested.last).to eq([2, 3, 4, 6, 7])
+      end
+    end
+
+    it "fetches all events without a lower bound" do
+      generate("--incremental")
+      expect(requested.last).to eq([1, 2, 3, 4, 5, 6, 7])
+    end
+
+    it "allows opting back into full event fetching" do
+      generate("--since-tag", "v1", "--incremental", "--no-incremental")
+      expect(requested.last).to eq([1, 2, 3, 4, 5, 6, 7])
+    end
+  end
+end

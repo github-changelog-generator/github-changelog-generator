@@ -160,6 +160,9 @@ module GitHubChangelogGenerator
         opts.on("--since-tag  x", "Changelog will start after specified tag.") do |v|
           options[:since_tag] = v
         end
+        opts.on("--[no-]incremental", "Skip older event requests using --since-tag or the base changelog.") do |value|
+          options[:incremental] = value
+        end
         opts.on("--due-tag  x", "Changelog will end before specified tag.") do |v|
           options[:due_tag] = v
         end

@@ -181,6 +181,27 @@ This option lets append your old manual changelog to the end of the generated en
 
 If you have a `HISTORY.md` file in your project, it will automatically be picked as the static historical changelog and appended.
 
+### Incremental generation
+
+To generate only the entries after a release and reduce GitHub API requests, run
+
+```sh
+github_changelog_generator --since-tag v1.19.1 --incremental --output changes.md
+```
+
+To keep older entries, use `--base HISTORY.md` with the latest published release
+at the top. The generator can infer the starting tag from that heading.
+Without a starting tag, it fetches the usual event history.
+
+`--incremental` skips event lookups for issues last updated before the tag.
+For pull requests, it also checks that the tag contains the merge commit.
+Items assigned to a milestone in the selected range are retained when milestone
+filtering is enabled. The generator still loads tags, commits and closed item lists.
+
+The optimization assumes that closing commits are dated no later than the
+issue's last update. Use the default `--no-incremental` for repositories with
+future-dated closing commits.
+
 ### Rake task
 
 You love `rake`? We do, too! So, we've made it even easier for you:

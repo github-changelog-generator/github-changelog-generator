@@ -214,10 +214,13 @@ module GitHubChangelogGenerator
       return pull_requests if pull_requests.empty?
 
       print "Fetching merged dates...\r" if options[:verbose]
-      merge_dates = @fetcher.fetch_closed_pull_requests.to_h { |pr| [pr["number"], pr["merged_at"]] }
+      closed_by_number = @fetcher.fetch_closed_pull_requests.to_h { |pr| [pr["number"], pr] }
 
       pull_requests.keep_if do |pr|
-        pr["merged_at"] = merge_dates.fetch(pr["number"], pr["merged_at"])
+        if (closed = closed_by_number[pr["number"]])
+          pr["merged_at"] = closed["merged_at"]
+          pr["merge_commit_sha"] = closed["merge_commit_sha"] if options[:incremental]
+        end
         !pr["merged_at"].nil?
       end
     end

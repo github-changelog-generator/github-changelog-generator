@@ -72,6 +72,7 @@ module GitHubChangelogGenerator
           removed_prefix: "**Removed:**",
           security_prefix: "**Security fixes:**",
           http_cache: true,
+          incremental: false,
           require: [],
           config_file: ".github_changelog_generator",
           contributors_on_own_line: false
