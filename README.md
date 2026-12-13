@@ -204,9 +204,10 @@ GitHubChangelogGenerator::RakeTask.new :changelog do |config|
 end
 ```
 
-All command-line options can be passed to the `rake` task as `config`
-parameters. And since you're naming the `rake` task yourself, you can create
-as many as you want.
+The task reads `.github_changelog_generator` from the working directory.
+Settings in the Rakefile take precedence, including explicit `false` values.
+Set `config.config_file = "release.conf"` to select another file or
+`config.config_file = false` to skip file loading.
 
 You can look for params names from the [parser source code (#setup_parser)](https://github.com/github-changelog-generator/github-changelog-generator/blob/master/lib/github_changelog_generator/parser.rb). For example, to translate the bugs label to Portuguese, instead of setting `config.bugs_label`, you have to set `config.bug_prefix`, and so on.
 
