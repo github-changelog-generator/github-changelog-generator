@@ -1,5 +1,14 @@
 # Changelog
 
+## [v1.21.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.21.0) (2026-12-13)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.20.0...v1.21.0)
+
+- Use `--incremental` with `--since-tag` or a tag inferred from `--base` to skip historical GitHub event requests. [#1090](https://github.com/github-changelog-generator/github-changelog-generator/pull/1090)
+- Read project configuration in the Rake task and respect explicit overrides. [#1086](https://github.com/github-changelog-generator/github-changelog-generator/pull/1086)
+- Explain how to check repository access when GitHub returns 404 while listing tags. [#1087](https://github.com/github-changelog-generator/github-changelog-generator/pull/1087)
+- Keep an explicitly named `--future-release` even when it has no issues or pull requests. [#1088](https://github.com/github-changelog-generator/github-changelog-generator/pull/1088)
+
 ## [v1.20.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.20.0) (2026-12-13)
 
 [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.19.1...v1.20.0)
