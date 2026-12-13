@@ -141,6 +141,7 @@ module GitHubChangelogGenerator
       issues = Entry.new(options).summary_issues(issues) unless options[:issues]
       @issues = get_filtered_issues(issues)
 
+      @fetcher.fetch_tag_shas(@sorted_tags) unless @pull_requests.empty?
       skip_previous_entries if options[:incremental] && since_tag
       fetch_events_for_issues_and_pr
       detect_actual_closed_dates(@issues + @pull_requests)
@@ -162,7 +163,6 @@ module GitHubChangelogGenerator
       return if @pull_requests.empty?
 
       # A PR merged into a feature branch before the cutoff may ship later.
-      @fetcher.fetch_tag_shas([boundary])
       @pull_requests.reject! do |pr|
         unchanged_before_tag?(pr, cutoff) && boundary["shas_in_tag"].include?(pr["merge_commit_sha"])
       end

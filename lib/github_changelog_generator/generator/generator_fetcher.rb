@@ -2,13 +2,15 @@
 
 module GitHubChangelogGenerator
   class Generator
-    # Fetch event for issues and pull requests
-    # @return [Array] array of fetched issues
+    # Fetch events for issues and pull requests without a confirmed tag.
     def fetch_events_for_issues_and_pr
-      print "Fetching events for issues and PR: 0/#{@issues.count + @pull_requests.count}\r" if options[:verbose]
+      # Only trust a listed merge SHA when it resolves to a tag. Otherwise
+      # keep the event, release branch and rebase-comment fallbacks.
+      unresolved = @pull_requests.reject { |pr| assign_merge_tag(@sorted_tags, pr, pr["merge_commit_sha"]) }
+      items = @issues + unresolved
+      print "Fetching events for issues and PR: 0/#{items.count}\r" if options[:verbose]
 
-      # Async fetching events:
-      @fetcher.fetch_events_async(@issues + @pull_requests)
+      @fetcher.fetch_events_async(items) unless items.empty?
     end
 
     # Async fetching of all tags dates
@@ -61,29 +63,32 @@ module GitHubChangelogGenerator
     # @param [Array] prs The PRs to associate.
     # @return [Array] PRs without their merge_commit_sha in a tag.
     def associate_tagged_prs(tags, prs, total)
-      @fetcher.fetch_tag_shas(tags)
-
       i = 0
       prs.reject do |pr|
-        found = false
-        # The pull request list can omit merge_commit_sha. Use the merge
-        # event for tag assignment in both full and incremental runs.
-        if pr["events"] && (event = pr["events"].find { |e| e["event"] == "merged" })
-          # Iterate tags.reverse (oldest to newest) to find first tag of each PR.
-          if (oldest_tag = tags.reverse.find { |tag| tag["shas_in_tag"].include?(event["commit_id"]) })
-            pr["first_occurring_tag"] = oldest_tag["name"]
-            found = true
-            i += 1
-            print("Associating PRs with tags: #{i}/#{total}\r") if @options[:verbose]
-          end
-        else
-          # Either there were no events or no merged event. GitHub's api can be
-          # weird like that apparently. Check for a rebased comment before erroring.
-          found = associate_pr_without_merge_event(tags, pr, total)
-          i += 1 if found
+        event = pr["events"]&.find { |e| e["event"] == "merged" }
+        found = if pr["first_occurring_tag"]
+                  true
+                elsif event
+                  assign_merge_tag(tags, pr, event["commit_id"])
+                else
+                  associate_pr_without_merge_event(tags, pr, total)
+                end
+        if found
+          i += 1
+          print("Associating PRs with tags: #{i}/#{total}\r") if @options[:verbose]
         end
         found
       end
+    end
+
+    def assign_merge_tag(tags, pull_request, sha)
+      return false unless sha
+
+      oldest = tags.reverse_each.find { |tag| tag["shas_in_tag"].include?(sha) }
+      return false unless oldest
+
+      pull_request["first_occurring_tag"] = oldest["name"]
+      true
     end
 
     def associate_pr_without_merge_event(tags, pull_request, total)

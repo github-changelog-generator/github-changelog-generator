@@ -151,7 +151,6 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         expect(prs_left).to be_empty
         expect(prs.first["first_occurring_tag"]).to eq "older1.0"
 
-        expect(fake_fetcher).to have_received(:fetch_tag_shas)
         expect(fake_fetcher).not_to have_received(:fetch_comments_async)
       end
     end
@@ -166,7 +165,6 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         expect(prs_left).to be_empty
         expect(prs.first["first_occurring_tag"]).to be_nil
 
-        expect(fake_fetcher).to have_received(:fetch_tag_shas)
         expect(fake_fetcher).not_to have_received(:fetch_comments_async)
       end
     end
@@ -181,7 +179,6 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         expect(prs_left).to be_empty
         expect(prs.first["first_occurring_tag"]).to eq "v1.0"
 
-        expect(fake_fetcher).to have_received(:fetch_tag_shas)
         expect(fake_fetcher).to have_received(:fetch_comments_async)
       end
     end
@@ -207,7 +204,6 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         expect(prs_left).to be_empty
         expect(prs.first["first_occurring_tag"]).to be_nil
 
-        expect(fake_fetcher).to have_received(:fetch_tag_shas)
         expect(fake_fetcher).to have_received(:fetch_comments_async)
       end
     end
@@ -222,7 +218,6 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         expect(prs_left).to eq prs
         expect(prs.first["first_occurring_tag"]).to be_nil
 
-        expect(fake_fetcher).to have_received(:fetch_tag_shas)
         expect(fake_fetcher).to have_received(:fetch_comments_async)
       end
     end
@@ -239,7 +234,6 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         expect(prs_left).to be_empty
         expect(prs.first["first_occurring_tag"]).to eq "v1.0"
 
-        expect(fake_fetcher).to have_received(:fetch_tag_shas)
         expect(fake_fetcher).to have_received(:fetch_comments_async)
       end
     end
@@ -256,7 +250,6 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         expect(prs_left).to be_empty
         expect(prs.first["first_occurring_tag"]).to be_nil
 
-        expect(fake_fetcher).to have_received(:fetch_tag_shas)
         expect(fake_fetcher).to have_received(:fetch_comments_async)
       end
     end

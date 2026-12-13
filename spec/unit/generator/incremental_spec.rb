@@ -44,10 +44,23 @@ module GitHubChangelogGenerator
       allow(fetcher).to receive(:fetch_commit).and_return("commit" => { "author" => { "date" => old } })
     end
 
+    it "uses the oldest matching tag and fetches events for unknown or absent merge SHAs" do
+      allow(fetcher).to receive(:fetch_closed_pull_requests).and_return(
+        [{ "number" => 5, "merged_at" => old, "merge_commit_sha" => "5" },
+         { "number" => 6, "merged_at" => old, "merge_commit_sha" => "unknown" },
+         { "number" => 7, "merged_at" => old }]
+      )
+      output = generate("--since-tag", "v1")
+      expect(fetcher).to have_received(:fetch_tag_shas).once
+      expect(requested.last).to eq([1, 2, 3, 4, 6, 7])
+      expect(output).not_to include("Item 5")
+      expect(output).to include("Item 6", "Item 7")
+    end
+
     it "keeps later merges, missing metadata, milestones and timestamps at the boundary" do
       full = generate("--since-tag", "v1")
       fast = generate("--since-tag", "v1", "--incremental")
-      expect(requested).to eq([[1, 2, 3, 4, 5, 6, 7], [2, 3, 4, 6, 7]])
+      expect(requested).to eq([[1, 2, 3, 4, 7], [2, 3, 4, 7]])
       expect(fast).to include("Item 4", "Item 6", "Item 7")
       expect(fast).to eq(full)
     end
@@ -59,18 +72,18 @@ module GitHubChangelogGenerator
         full = generate("--base", file.path)
         expect(generate("--base", file.path, "--incremental")).to eq(full)
         expect(full).to include("Manual notes")
-        expect(requested.last).to eq([2, 3, 4, 6, 7])
+        expect(requested.last).to eq([2, 3, 4, 7])
       end
     end
 
-    it "fetches all events without a lower bound" do
+    it "keeps older issues without a lower bound" do
       generate("--incremental")
-      expect(requested.last).to eq([1, 2, 3, 4, 5, 6, 7])
+      expect(requested.last).to eq([1, 2, 3, 4, 7])
     end
 
-    it "allows opting back into full event fetching" do
+    it "allows opting back into full issue history" do
       generate("--since-tag", "v1", "--incremental", "--no-incremental")
-      expect(requested.last).to eq([1, 2, 3, 4, 5, 6, 7])
+      expect(requested.last).to eq([1, 2, 3, 4, 7])
     end
   end
 end
