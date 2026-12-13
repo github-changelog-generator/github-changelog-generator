@@ -24,6 +24,50 @@ RSpec.describe GitHubChangelogGenerator::Generator do
     CREDIT
   end
 
+  context "with no unreleased issues or pull requests" do
+    let(:options) { GitHubChangelogGenerator::Parser.default_options }
+    let(:generator) { described_class.new(options) }
+
+    before do
+      options[:user] = "org"
+      options[:project] = "repo"
+      options[:base] = ""
+      generator.tag_section_mapping = {}
+      allow(generator).to receive(:fetch_and_filter_tags)
+      allow(generator).to receive(:fetch_issues_and_pr)
+      generator.filtered_tags = [{ "name" => "v1" }]
+      generator.sorted_tags = generator.filtered_tags
+      allow(generator).to receive(:filter_issues_for_tags).and_return([[], []])
+    end
+
+    it "keeps an explicitly named release and its comparison link" do
+      options[:future_release] = "v2"
+      entry = generator.compound_changelog
+      expect(entry).to include("## [v2](https://github.com/org/repo/tree/v2)",
+                               "[Full Changelog](https://github.com/org/repo/compare/v1...v2)")
+    end
+
+    it "omits an empty Unreleased section by default" do
+      expect(generator.compound_changelog).not_to include("## [")
+    end
+
+    it "respects --no-unreleased" do
+      options[:future_release] = "v2"
+      options[:unreleased] = false
+      expect(generator.compound_changelog).not_to include("## [")
+    end
+
+    it "omits the comparison if there is no earlier commit" do
+      options[:future_release] = "v1"
+      generator.filtered_tags = generator.sorted_tags = []
+      allow_any_instance_of(GitHubChangelogGenerator::OctoFetcher).to receive(:oldest_commit).and_return(nil)
+
+      entry = generator.compound_changelog
+      expect(entry).to include("## [v1]")
+      expect(entry).not_to include("Full Changelog")
+    end
+  end
+
   context "when the header is empty" do
     let(:header) { "" }
 
