@@ -21,6 +21,8 @@ module GitHubChangelogGenerator
                   future_release release_branch verbose release_url
                   base configure_sections add_sections http_cache]
 
+    attr_accessor :config_file
+
     OPTIONS.each do |o|
       attr_accessor o.to_sym
     end
@@ -46,8 +48,9 @@ module GitHubChangelogGenerator
       Rake::Task[@name].clear if Rake::Task.task_defined?(@name)
 
       task @name do
-        # mimick parse_options
         options = Parser.default_options
+        options[:config_file] = config_file unless config_file.nil?
+        FileParserChooser.new(options).parse!([]) if options[:config_file]
 
         OPTIONS.each do |o|
           v = instance_variable_get("@#{o}")
