@@ -141,6 +141,7 @@ module GitHubChangelogGenerator
       issues = Entry.new(options).summary_issues(issues) unless options[:issues]
       @issues = get_filtered_issues(issues)
 
+      skip_previous_entries if options[:incremental] && since_tag
       fetch_events_for_issues_and_pr
       detect_actual_closed_dates(@issues + @pull_requests)
       prs_left = add_first_occurring_tag_to_prs(@sorted_tags, @pull_requests)
@@ -150,6 +151,29 @@ module GitHubChangelogGenerator
       # have been merged to a branch other than the release branch.
       @pull_requests -= prs_left
       nil
+    end
+
+    def skip_previous_entries
+      boundary = @filtered_tags.last
+      return unless boundary && boundary["name"] == since_tag
+
+      cutoff = get_time_of_tag(boundary)
+      @issues.reject! { |issue| unchanged_before_tag?(issue, cutoff) }
+      return if @pull_requests.empty?
+
+      # A PR merged into a feature branch before the cutoff may ship later.
+      @fetcher.fetch_tag_shas([boundary])
+      @pull_requests.reject! do |pr|
+        unchanged_before_tag?(pr, cutoff) && boundary["shas_in_tag"].include?(pr["merge_commit_sha"])
+      end
+    end
+
+    def unchanged_before_tag?(item, cutoff)
+      milestone = item["milestone"]
+      return false if options[:filter_issues_by_milestone] && milestone && find_tag_for_milestone(milestone)
+
+      updated = item["updated_at"]
+      updated.is_a?(Time) && updated < cutoff
     end
 
     # Remove the previously assigned fixed message.

@@ -66,10 +66,8 @@ module GitHubChangelogGenerator
       i = 0
       prs.reject do |pr|
         found = false
-        # XXX Wish I could use merge_commit_sha, but gcg doesn't currently
-        # fetch that. See
-        # https://developer.github.com/v3/pulls/#get-a-single-pull-request vs.
-        # https://developer.github.com/v3/pulls/#list-pull-requests
+        # The pull request list can omit merge_commit_sha. Use the merge
+        # event for tag assignment in both full and incremental runs.
         if pr["events"] && (event = pr["events"].find { |e| e["event"] == "merged" })
           # Iterate tags.reverse (oldest to newest) to find first tag of each PR.
           if (oldest_tag = tags.reverse.find { |tag| tag["shas_in_tag"].include?(event["commit_id"]) })
