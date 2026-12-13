@@ -8,6 +8,25 @@ module GitHubChangelogGenerator
     let(:bad_label) { { "name" => "BAD" } }
     let(:good_label) { { "name" => "GOOD" } }
 
+    describe "#filter_merged_pull_requests" do
+      it "skips the closed PR request when no candidates remain" do
+        expect_any_instance_of(OctoFetcher).not_to receive(:fetch_closed_pull_requests)
+        expect(generator.filter_merged_pull_requests([])).to eq([])
+      end
+
+      it "keeps merged PRs in issue order and preserves dates missing from the response" do
+        closed = [{ "number" => 1, "merged_at" => "first" }, { "number" => 2, "merged_at" => nil },
+                  { "number" => 3, "merged_at" => "third" }]
+        allow_any_instance_of(OctoFetcher).to receive(:fetch_closed_pull_requests).and_return(closed)
+        candidates = [3, 2, 1, 4, 5].map { |number| { "number" => number } }
+        candidates.last["merged_at"] = "known"
+
+        result = generator.filter_merged_pull_requests(candidates)
+
+        expect(result.map { |pr| pr["merged_at"] }).to eq(%w[third first known])
+      end
+    end
+
     describe "pull requests" do
       let(:bad_pull_request) { { "pull_request" => {}, "labels" => [bad_label] } }
       let(:good_pull_request) { { "pull_request" => {}, "labels" => [good_label] } }
