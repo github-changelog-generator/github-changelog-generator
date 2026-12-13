@@ -181,7 +181,7 @@ module GitHubChangelogGenerator
         opts.on("--simple-list", "Create a simple list from issues and pull requests. Default is false.") do |v|
           options[:simple_list] = v
         end
-        opts.on("--future-release RELEASE-VERSION", "Put the unreleased changes in the specified release number.") do |future_release|
+        opts.on("--future-release RELEASE-VERSION", "Name the upcoming release and include it even when there are no closed issues or merged PRs.") do |future_release|
           options[:future_release] = future_release
         end
         opts.on("--release-branch RELEASE-BRANCH", "Limit pull requests to the release branch, such as master or release.") do |release_branch|

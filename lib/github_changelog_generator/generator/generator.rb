@@ -74,10 +74,7 @@ module GitHubChangelogGenerator
     def generate_entry_between_tags(older_tag, newer_tag)
       filtered_issues, filtered_pull_requests = filter_issues_for_tags(newer_tag, older_tag)
 
-      if newer_tag.nil? && filtered_issues.empty? && filtered_pull_requests.empty?
-        # do not generate empty unreleased section
-        return +""
-      end
+      return +"" if newer_tag.nil? && options[:future_release].blank? && filtered_issues.empty? && filtered_pull_requests.empty?
 
       newer_tag_link, newer_tag_name, newer_tag_time = detect_link_tag_time(newer_tag)
 
@@ -85,7 +82,7 @@ module GitHubChangelogGenerator
       # the SHA for the first commit.
       older_tag_name =
         if older_tag.nil?
-          @fetcher.oldest_commit["sha"]
+          @fetcher.oldest_commit&.[]("sha")
         else
           older_tag["name"]
         end
@@ -128,13 +125,9 @@ module GitHubChangelogGenerator
     end
 
     def generate_unreleased_entry
-      entry = +""
-      if options[:unreleased]
-        start_tag        = @filtered_tags[0] || @sorted_tags.last
-        unreleased_entry = generate_entry_between_tags(start_tag, nil)
-        entry           += unreleased_entry if unreleased_entry
-      end
-      entry
+      return +"" unless options[:unreleased]
+
+      generate_entry_between_tags(@filtered_tags.first || @sorted_tags.last, nil)
     end
 
     # Fetches @pull_requests and @issues and filters them based on options.
