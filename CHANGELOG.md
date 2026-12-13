@@ -1,5 +1,16 @@
 # Changelog
 
+## [v1.20.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.20.0) (2026-12-13)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.19.1...v1.20.0)
+
+- Use `--issue-line-body` to include the first line of each issue or pull request description. [#1084](https://github.com/github-changelog-generator/github-changelog-generator/pull/1084)
+- Avoid duplicate changelog credits when a base file uses CRLF or lacks a final newline. [#939](https://github.com/github-changelog-generator/github-changelog-generator/issues/939) [#1080](https://github.com/github-changelog-generator/github-changelog-generator/pull/1080)
+- Respect GitHub rate limit headers and retry throttled requests up to twice. [#1082](https://github.com/github-changelog-generator/github-changelog-generator/pull/1082)
+- Reuse commit lookups and avoid fetching the first page of tags, issues and pull requests twice. [#1081](https://github.com/github-changelog-generator/github-changelog-generator/pull/1081)
+- Skip commit date lookups for tags excluded by name or pattern. [#1083](https://github.com/github-changelog-generator/github-changelog-generator/pull/1083)
+- Match pull requests to merge dates in linear time and skip the closed PR request when no candidates remain. [#1085](https://github.com/github-changelog-generator/github-changelog-generator/pull/1085)
+
 ## [v1.19.1](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.19.1) (2026-12-12)
 
 [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.19.0...v1.19.1)
