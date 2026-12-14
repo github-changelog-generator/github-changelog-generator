@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "tmpdir"
+
 VALID_TOKEN = "0123456789abcdef"
 INVALID_TOKEN = "0000000000000000"
 
@@ -343,6 +345,42 @@ describe GitHubChangelogGenerator::OctoFetcher do
   end
 
   describe "#fetch_closed_issues_and_pr" do
+    it "stops fetching pages at max_issues" do
+      client = instance_double(Octokit::Client, issues: [])
+      next_page = instance_double(Sawyer::Relation)
+      capped_fetcher = described_class.new(options.merge(max_issues: 1))
+      allow(capped_fetcher).to receive(:client).and_return(client)
+      allow(client).to receive(:last_response).and_return(
+        instance_double(Sawyer::Response, status: 200, data: [{ number: 1 }], rels: { next: next_page })
+      )
+
+      issues, = capped_fetcher.fetch_closed_issues_and_pr
+      expect(issues).to eq([{ "number" => 1 }])
+    end
+
+    it "fetches numbered pages concurrently and keeps API order" do
+      client = instance_double(Octokit::Client)
+      last_page = instance_double(Sawyer::Relation, href: "https://api.github.com/issues?page=3")
+      first = instance_double(Sawyer::Response, status: 200, data: [{ number: 1 }], rels: { last: last_page })
+      allow(fetcher).to receive(:client).and_return(client)
+      allow(client).to receive(:last_response).and_return(first)
+      allow(client).to receive(:issues).and_return(first.data)
+      completed = []
+      allow(client).to receive(:issues).with(anything, hash_including(page: 2)) do
+        sleep 0.01
+        completed << 2
+        [{ number: 2 }]
+      end
+      allow(client).to receive(:issues).with(anything, hash_including(page: 3)) do
+        completed << 3
+        [{ number: 3 }]
+      end
+
+      issues, = fetcher.fetch_closed_issues_and_pr
+      expect(completed).to eq([3, 2])
+      expect(issues.map { |issue| issue["number"] }).to eq([1, 2, 3])
+    end
+
     context "when API call is valid", :vcr do
       it "returns issues" do
         issues, pull_requests = fetcher.fetch_closed_issues_and_pr
@@ -483,6 +521,17 @@ describe GitHubChangelogGenerator::OctoFetcher do
   end
 
   describe "#fetch_closed_pull_requests" do
+    it "stops before the next page when all candidates were found" do
+      client = instance_double(Octokit::Client, pull_requests: [])
+      next_page = instance_double(Sawyer::Relation)
+      allow(fetcher).to receive(:client).and_return(client)
+      allow(client).to receive(:last_response).and_return(
+        instance_double(Sawyer::Response, status: 200, data: [{ number: 1 }, { number: 2 }], rels: { next: next_page })
+      )
+
+      expect(fetcher.fetch_closed_pull_requests([2])).to eq([{ "number" => 2 }])
+    end
+
     context "when API call is valid", :vcr do
       it "returns pull requests" do
         pull_requests = fetcher.fetch_closed_pull_requests
@@ -679,6 +728,22 @@ describe GitHubChangelogGenerator::OctoFetcher do
                                         .and_return({ sha: "abc" })
 
       expect(Array.new(2) { fetcher.fetch_commit("abc") }).to eq([{ "sha" => "abc" }, { "sha" => "abc" }])
+    end
+
+    it "shares full-SHA lookups across runs with the same credentials only" do
+      Dir.mktmpdir do |dir|
+        sha = "a" * 40
+        date = Time.utc(2026, 1, 1)
+        commit = { sha: sha, commit: { author: { date: date } } }
+        client = instance_double(Octokit::Client, api_endpoint: "https://api.github.com")
+        expect(client).to receive(:commit).with(anything, sha).twice.and_return(commit)
+
+        %w[token-a token-a token-b].each do |token|
+          runner = described_class.new(options.merge(commit_cache: dir, token: token))
+          allow(runner).to receive_messages(client: client, commits: [])
+          expect(runner.fetch_commit(sha)).to eq("sha" => sha, "commit" => { "author" => { "date" => date } })
+        end
+      end
     end
 
     context "when API call is valid", :vcr do

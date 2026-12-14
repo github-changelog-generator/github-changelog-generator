@@ -193,6 +193,9 @@ module GitHubChangelogGenerator
         opts.on("--[no-]http-cache", "Use HTTP Cache to cache GitHub API requests (useful for large repos). Default is true.") do |http_cache|
           options[:http_cache] = http_cache
         end
+        opts.on("--commit-cache DIR", "Cache individual GitHub commit lookups by SHA between runs.") do |dir|
+          options[:commit_cache] = dir
+        end
         opts.on("--cache-file CACHE-FILE", "Filename to use for cache. Default is github-changelog-http-cache in a temporary directory.") do |cache_file|
           options[:cache_file] = cache_file
         end

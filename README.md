@@ -202,6 +202,14 @@ The optimization assumes that closing commits are dated no later than the
 issue's last update. Use the default `--no-incremental` for repositories with
 future-dated closing commits.
 
+### Commit cache
+
+Pass `--commit-cache .changelog-commits` to reuse individual full-SHA commit
+lookups between runs. The cache keeps responses for up to 24 hours and scopes
+them to the API endpoint, repository and credentials. Use a private directory
+for cache data from private repositories. Commit lists are refreshed because
+branch history can change. The commit cache can be used with or without HTTP caching.
+
 ### Rake task
 
 You love `rake`? We do, too! So, we've made it even easier for you:
