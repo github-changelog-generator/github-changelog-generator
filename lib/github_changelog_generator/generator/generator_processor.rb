@@ -219,7 +219,7 @@ module GitHubChangelogGenerator
       pull_requests.keep_if do |pr|
         if (closed = closed_by_number[pr["number"]])
           pr["merged_at"] = closed["merged_at"]
-          pr["merge_commit_sha"] = closed["merge_commit_sha"] if options[:incremental]
+          pr["merge_commit_sha"] = closed["merge_commit_sha"]
         end
         !pr["merged_at"].nil?
       end
