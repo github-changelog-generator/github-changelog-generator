@@ -44,6 +44,22 @@ module GitHubChangelogGenerator
       allow(fetcher).to receive(:fetch_commit).and_return("commit" => { "author" => { "date" => old } })
     end
 
+    it "keeps the previous release boundary when an exclusion regex leaves a single tag" do
+      expected = generate("--since-tag", "v1", "--no-unreleased")
+      actual = generate("--exclude-tags-regex", "^(?!v2$)", "--no-unreleased")
+
+      expect(actual).to eq(expected)
+      expect(actual).to include("compare/v1...v2", "Item 3", "Item 6")
+      expect(actual).not_to include("Item 1", "Item 5", "## [v1]")
+    end
+
+    it "keeps the root comparison for the first release and later releases out of Unreleased" do
+      actual = generate("--exclude-tags-regex", "^(?!v1$)")
+
+      expect(actual).to include("compare/root...v1", "Item 5")
+      expect(actual).not_to include("## [v2]", "Item 6", "## [Unreleased]")
+    end
+
     it "uses the oldest matching tag and fetches events for unknown or absent merge SHAs" do
       allow(fetcher).to receive(:fetch_closed_pull_requests).and_return(
         [{ "number" => 5, "merged_at" => old, "merge_commit_sha" => "5" },
