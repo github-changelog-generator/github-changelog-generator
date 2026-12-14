@@ -118,6 +118,9 @@ module GitHubChangelogGenerator
         opts.on("--include-labels  x,y,z", Array, "Of the labeled issues, only include the ones with the specified labels.") do |list|
           options[:include_labels] = list
         end
+        opts.on("--[no-]exclude-converted-issues", "Skip likely issue-to-discussion conversions using the Discussions API.") do |value|
+          options[:exclude_converted_issues] = value
+        end
         opts.on("--exclude-labels  x,y,z", Array, "Issues with the specified labels will be excluded from changelog. Default is 'duplicate,question,invalid,wontfix'.") do |list|
           options[:exclude_labels] = list
         end

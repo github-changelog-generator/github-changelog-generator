@@ -36,6 +36,7 @@ module GitHubChangelogGenerator
       due_tag
       enhancement_labels
       enhancement_prefix
+      exclude_converted_issues
       exclude_labels
       exclude_tags
       exclude_tags_regex

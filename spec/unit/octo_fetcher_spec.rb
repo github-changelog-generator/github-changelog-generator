@@ -345,6 +345,38 @@ describe GitHubChangelogGenerator::OctoFetcher do
   end
 
   describe "#fetch_closed_issues_and_pr" do
+    it "keeps closed issues and makes no Discussions request by default" do
+      issue = { number: 37, state_reason: "completed" }
+      expect(fetcher).to receive(:iterate_pages).once.with(anything, "issues", any_args).and_yield([issue])
+
+      expect(fetcher.fetch_closed_issues_and_pr.first).to eq([{ "number" => 37, "state_reason" => "completed" }])
+    end
+
+    it "keeps ambiguous matches even when the discussion filter is enabled" do
+      original = { number: 37, title: "Repeated", user: { id: 7 }, created_at: Time.utc(2020, 12, 24) }
+      runner = described_class.new(options.merge(exclude_converted_issues: true))
+      allow(runner).to receive(:iterate_pages).with(anything, "issues", any_args).and_yield([original, original.merge(number: 38)])
+      allow(runner).to receive(:iterate_pages).with(anything, "get", any_args).and_yield([original.merge(number: 185)])
+
+      expect(runner.fetch_closed_issues_and_pr.first.map { |issue| issue["number"] }).to eq([37, 38])
+    end
+
+    it "filters converted issues across discussion pages only when requested" do
+      created = Time.utc(2020, 12, 24, 5, 25, 47)
+      original = { number: 37, title: "Encrypt with age", user: { id: 7 }, created_at: created, body: "Example" }
+      issues = [original, original.merge(number: 38, created_at: created + 1),
+                original.merge(number: 39, user: { id: 8 }), original.merge(number: 40, pull_request: {}),
+                original.merge(number: 41, title: "Another issue", body: nil)]
+      runner = described_class.new(options.merge(exclude_converted_issues: true))
+      allow(runner).to receive(:iterate_pages).with(anything, "issues", any_args).and_yield(issues)
+      expect(runner).to receive(:iterate_pages).with(anything, "get", "repos/github-changelog-generator/changelog_test/discussions")
+                                               .and_yield([]).and_yield([original.merge(number: 185, title: "Renamed")])
+
+      kept, prs = runner.fetch_closed_issues_and_pr
+      expect(kept.map { |issue| issue["number"] }).to eq([38, 39, 41])
+      expect(prs.map { |pr| pr["number"] }).to eq([40])
+    end
+
     it "stops fetching pages at max_issues" do
       client = instance_double(Octokit::Client, issues: [])
       next_page = instance_double(Sawyer::Relation)

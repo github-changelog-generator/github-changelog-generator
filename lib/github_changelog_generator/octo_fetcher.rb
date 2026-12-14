@@ -164,8 +164,9 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       Helper.log.info "Received issues: #{issues.count}"
 
       # separate arrays of issues and pull requests:
-      issues.map { |issue| stringify_keys_deep(issue.to_hash) }
-            .partition { |issue_or_pr| issue_or_pr["pull_request"].nil? }
+      issues, prs = issues.partition { |item| item[:pull_request].nil? }
+      remove_converted_issues(issues) if @options[:exclude_converted_issues] && issues.any?
+      [issues, prs].map { |items| items.map { |item| stringify_keys_deep(item.to_hash) } }
     end
 
     # Fetch closed pull requests to obtain their merge metadata.
@@ -361,6 +362,28 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
 
     private
 
+    # Legacy conversions can appear as ordinary completed issues. GitHub
+    # preserved the original author and creation timestamp on the discussion.
+    def remove_converted_issues(issues)
+      candidates = issues.group_by { |issue| [issue[:user]&.[](:id), issue[:created_at]] }
+      converted = Set.new
+      iterate_pages(client, "get", "repos/#{user_project}/discussions") do |page|
+        page.each do |discussion|
+          author = discussion[:user]&.[](:id)
+          created = discussion[:created_at]
+          next unless author && created
+
+          matches = candidates.fetch([author, created], []).select { |issue| matching_content?(issue, discussion) }
+          converted.add(matches.first[:number]) if matches.one?
+        end
+      end
+      issues.reject! { |issue| converted.include?(issue[:number]) }
+    end
+
+    def matching_content?(issue, discussion)
+      %i[title body].any? { |key| issue[key].present? && issue[key] == discussion[key] }
+    end
+
     def lookup_commit(commit_id)
       key = commit_cache_key(commit_id) if @options[:commit_cache] && /\A[0-9a-f]{40}\z/.match?(commit_id)
       cached = read_cached_commit(key) if key
@@ -467,9 +490,10 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     # @return [void]
     # @param [Hash] options
     def iterate_pages(client, method, *arguments, parent: nil, **options)
+      arguments.unshift(user_project) unless method == "get"
       options = DEFAULT_REQUEST_OPTIONS.merge(options)
 
-      check_github_response { client.send(method, user_project, *arguments, **options) }
+      check_github_response { client.send(method, *arguments, **options) }
       last_response = client.last_response.tap do |response|
         raise(MovedPermanentlyError, response.data[:url]) if response.status == 301
       end
@@ -480,7 +504,7 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
         last_page = Integer(querystring_as_hash(last.href)["page"])
         tasks = (2..last_page).map do |page|
           parent.async do
-            check_github_response { client.send(method, user_project, *arguments, page: page, **options) }
+            check_github_response { client.send(method, *arguments, page: page, **options) }
           end
         end
         tasks.each { |task| yield(task.wait) }
