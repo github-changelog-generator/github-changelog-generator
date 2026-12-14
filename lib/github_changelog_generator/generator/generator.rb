@@ -84,7 +84,7 @@ module GitHubChangelogGenerator
         if older_tag.nil?
           @fetcher.oldest_commit&.[]("sha")
         else
-          older_tag["name"]
+          comparison_tag(older_tag, newer_tag)["name"]
         end
 
       Entry.new(options).generate_entry_for_tag(filtered_pull_requests, filtered_issues, newer_tag_name, newer_tag_link, newer_tag_time, older_tag_name)
@@ -141,7 +141,8 @@ module GitHubChangelogGenerator
       issues = Entry.new(options).summary_issues(issues) unless options[:issues]
       @issues = get_filtered_issues(issues)
 
-      @fetcher.fetch_tag_shas(@sorted_tags) unless @pull_requests.empty?
+      compare_releases = options[:compare_link] && @filtered_tags.to_a.size > 1 && !options[:unreleased_only]
+      @fetcher.fetch_tag_shas(@sorted_tags) if @pull_requests.any? || compare_releases
       skip_previous_entries if options[:incremental] && since_tag
       fetch_events_for_issues_and_pr
       detect_actual_closed_dates(@issues + @pull_requests)
