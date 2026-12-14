@@ -7,12 +7,16 @@ module GitHubChangelogGenerator
       since_tag
       due_tag
 
-      all_tags = @fetcher.fetch_all_tags
-      selected_tags = filter_excluded_tags(filter_included_tags(all_tags))
-      fetch_tags_dates(selected_tags)
-      @sorted_tags   = sort_tags_by_date(selected_tags)
+      included = filter_included_tags(@fetcher.fetch_all_tags)
+      selected = filter_excluded_tags(included)
+      # When a regex isolates one release, hidden tags still determine the
+      # previous comparison point and which PRs have already shipped.
+      isolate_release = single_release_filter?(selected)
+      history = isolate_release ? included : selected
+      fetch_tags_dates(history)
+      @sorted_tags   = sort_tags_by_date(history)
       @filtered_tags = get_filtered_tags(@sorted_tags)
-      @tag_section_mapping = build_tag_section_mapping(@filtered_tags, @filtered_tags)
+      @tag_section_mapping = build_tag_section_mapping(@filtered_tags, isolate_release ? selected : @filtered_tags)
 
       @filtered_tags
     end
@@ -163,6 +167,12 @@ module GitHubChangelogGenerator
     end
 
     private
+
+    def single_release_filter?(selected)
+      return false if since_tag || due_tag || options[:unreleased_only] || options[:exclude_tags]
+
+      options[:exclude_tags_regex] && selected.one?
+    end
 
     def apply_exclude_tags(all_tags)
       if options[:exclude_tags].is_a?(Regexp)
