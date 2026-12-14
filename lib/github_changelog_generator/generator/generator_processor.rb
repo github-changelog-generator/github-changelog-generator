@@ -214,7 +214,7 @@ module GitHubChangelogGenerator
       return pull_requests if pull_requests.empty?
 
       print "Fetching merged dates...\r" if options[:verbose]
-      closed_by_number = @fetcher.fetch_closed_pull_requests.to_h { |pr| [pr["number"], pr] }
+      closed_by_number = @fetcher.fetch_closed_pull_requests(pull_requests.map { |pr| pr["number"] }).to_h { |pr| [pr["number"], pr] }
 
       pull_requests.keep_if do |pr|
         if (closed = closed_by_number[pr["number"]])

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "tmpdir"
+require "digest"
 require "async"
 require "async/barrier"
 require "async/semaphore"
@@ -143,10 +144,21 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     def fetch_closed_issues_and_pr
       print "Fetching closed issues...\r" if @options[:verbose]
       issues = []
-      iterate_pages(client, "issues", **closed_pr_options) do |new_issues|
-        issues.concat(new_issues)
-        print_in_same_line("Fetching issues... #{issues.length}")
-        break if @options[:max_issues] && issues.length >= @options[:max_issues]
+      if @options[:max_issues]
+        iterate_pages(client, "issues", **closed_pr_options) do |page|
+          issues.concat(page)
+          print_in_same_line("Fetching issues... #{issues.length}")
+          break if issues.length >= @options[:max_issues]
+        end
+      else
+        Sync do
+          barrier = Async::Barrier.new
+          semaphore = Async::Semaphore.new(MAXIMUM_CONNECTIONS, parent: barrier)
+          iterate_pages(client, "issues", parent: semaphore, **closed_pr_options) do |page|
+            issues.concat(page)
+            print_in_same_line("Fetching issues... #{issues.length}")
+          end
+        end
       end
       print_empty_line
       Helper.log.info "Received issues: #{issues.count}"
@@ -156,16 +168,20 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
             .partition { |issue_or_pr| issue_or_pr["pull_request"].nil? }
     end
 
-    # Fetch all pull requests. We need them to detect :merged_at parameter
-    #
-    # @return [Array <Hash>] all pull requests
-    def fetch_closed_pull_requests
+    # Fetch closed pull requests to obtain their merge metadata.
+    # @param numbers [Array<Integer>, nil] Limit the lookup to these PR numbers.
+    # @return [Array<Hash>] matching pull requests
+    def fetch_closed_pull_requests(numbers = nil)
+      remaining = numbers&.to_set
+      return [] if remaining && remaining.empty?
+
       pull_requests = []
       options = { state: "closed" }
 
       iterate_pages(client, "pull_requests", **options) do |new_pr|
-        pull_requests.concat(new_pr)
+        pull_requests.concat(remaining ? new_pr.select { |pr| remaining.delete?(pr[:number]) } : new_pr)
         print_in_same_line("Fetching merged dates... #{pull_requests.length}")
+        break if remaining && remaining.empty?
       end
       print_empty_line
 
@@ -267,8 +283,7 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     def fetch_commit(commit_id)
       @commits_by_sha.fetch(commit_id) do
         found = commits.find { |commit| commit["sha"] == commit_id }
-        commit = found || check_github_response { client.commit(user_project, commit_id) }
-        @commits_by_sha[commit_id] = stringify_keys_deep(commit.to_hash)
+        @commits_by_sha[commit_id] = found ? stringify_keys_deep(found.to_hash) : lookup_commit(commit_id)
       end
     end
 
@@ -345,6 +360,39 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     end
 
     private
+
+    def lookup_commit(commit_id)
+      key = commit_cache_key(commit_id) if @options[:commit_cache] && /\A[0-9a-f]{40}\z/.match?(commit_id)
+      cached = read_cached_commit(key) if key
+      return cached if cached
+
+      commit = check_github_response { client.commit(user_project, commit_id) }
+      data = stringify_keys_deep(commit.to_hash)
+      write_cached_commit(key, data) if key && data["sha"] == commit_id
+      data
+    end
+
+    def commit_cache_key(sha)
+      token = @options[:token].presence || ENV[CHANGELOG_GITHUB_TOKEN]
+      scope = [client.api_endpoint, user_project, token].join("\0")
+      "commit-v1/#{Digest::SHA256.hexdigest(scope)}/#{sha}"
+    end
+
+    def commit_cache
+      @commit_cache ||= ActiveSupport::Cache::FileStore.new(@options[:commit_cache], expires_in: 86_400)
+    end
+
+    def read_cached_commit(key)
+      commit_cache.read(key)
+    rescue SystemCallError, IOError
+      nil
+    end
+
+    def write_cached_commit(key, data)
+      commit_cache.write(key, data)
+    rescue SystemCallError, IOError
+      nil
+    end
 
     # @param [Set] shas
     # @param [Object] sha
@@ -428,22 +476,18 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
 
       yield(last_response.data)
 
-      if parent.nil?
-        # The snail visits one leaf at a time:
+      if parent && (last = last_response.rels[:last])
+        last_page = Integer(querystring_as_hash(last.href)["page"])
+        tasks = (2..last_page).map do |page|
+          parent.async do
+            check_github_response { client.send(method, user_project, *arguments, page: page, **options) }
+          end
+        end
+        tasks.each { |task| yield(task.wait) }
+      else
         until (next_one = last_response.rels[:next]).nil?
           last_response = check_github_response { next_one.get }
           yield(last_response.data)
-        end
-      elsif (last = last_response.rels[:last])
-        # OR we bring out the gatling gun:
-        parameters = querystring_as_hash(last.href)
-        last_page = Integer(parameters["page"])
-
-        (2..last_page).each do |page|
-          parent.async do
-            data = check_github_response { client.send(method, user_project, *arguments, page: page, **options) }
-            yield data
-          end
         end
       end
     end
