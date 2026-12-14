@@ -206,10 +206,11 @@ future-dated closing commits.
 
 Use `--exclude-converted-issues` to check closed issues against the repository's
 Discussions. Some older conversions appear as completed issues in the GitHub API.
-The filter looks for the same author ID, creation timestamp and either an identical
-title or an identical nonempty body. This is a heuristic. Editing both fields
-can prevent a match. The option requires read access to Discussions and adds
-one request per page of discussions.
+The filter is off by default. When enabled, it skips an issue only if it is
+the sole match for a discussion by author ID, creation timestamp and either
+an identical title or an identical nonempty body. This is a heuristic. Editing
+both fields can prevent a match. The option requires read access to Discussions
+and adds one request per page of discussions.
 
 ### Commit cache
 

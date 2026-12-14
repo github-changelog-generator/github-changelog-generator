@@ -373,9 +373,8 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
           created = discussion[:created_at]
           next unless author && created
 
-          candidates.fetch([author, created], []).each do |issue|
-            converted.add(issue[:number]) if matching_content?(issue, discussion)
-          end
+          matches = candidates.fetch([author, created], []).select { |issue| matching_content?(issue, discussion) }
+          converted.add(matches.first[:number]) if matches.one?
         end
       end
       issues.reject! { |issue| converted.include?(issue[:number]) }
