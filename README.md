@@ -202,6 +202,15 @@ The optimization assumes that closing commits are dated no later than the
 issue's last update. Use the default `--no-incremental` for repositories with
 future-dated closing commits.
 
+### Issues converted to discussions
+
+Use `--exclude-converted-issues` to check closed issues against the repository's
+Discussions. Some older conversions appear as completed issues in the GitHub API.
+The filter looks for the same author ID, creation timestamp and either an identical
+title or an identical nonempty body. This is a heuristic. Editing both fields
+can prevent a match. The option requires read access to Discussions and adds
+one request per page of discussions.
+
 ### Commit cache
 
 Pass `--commit-cache .changelog-commits` to reuse individual full-SHA commit
