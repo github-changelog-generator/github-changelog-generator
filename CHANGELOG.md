@@ -1,5 +1,13 @@
 # Changelog
 
+## [v1.22.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.22.0) (2026-12-14)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.21.0...v1.22.0)
+
+- Fetch pages of closed issues concurrently while preserving their order, and stop listing closed pull requests once all candidates are found. [#1093](https://github.com/github-changelog-generator/github-changelog-generator/pull/1093)
+- Use `--commit-cache DIR` to reuse individual GitHub commit lookups by full SHA across runs for up to 24 hours. [#1093](https://github.com/github-changelog-generator/github-changelog-generator/pull/1093)
+- Skip pull request event requests when the merge commit from the pull request list is already in the history of a tag. [#1092](https://github.com/github-changelog-generator/github-changelog-generator/pull/1092)
+
 ## [v1.21.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.21.0) (2026-12-13)
 
 [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.20.0...v1.21.0)
