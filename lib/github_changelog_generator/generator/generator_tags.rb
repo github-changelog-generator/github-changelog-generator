@@ -168,6 +168,25 @@ module GitHubChangelogGenerator
 
     private
 
+    # Change only the compare link. Issue date windows must stay disjoint.
+    def comparison_tag(previous, current)
+      return previous unless current && options[:compare_link]
+
+      ancestors = current["shas_in_tag"]
+      return previous unless ancestors
+
+      if ancestors.empty? && current["commit"]
+        # A maintenance tag outside the release branch can still have a
+        # tagged parent in the commit already fetched for its date.
+        commit = @fetcher.fetch_commit(current["commit"]["sha"])
+        ancestors = commit.fetch("parents", []).map { |parent| parent["sha"] }
+      end
+      return previous if ancestors.include?(previous.dig("commit", "sha"))
+
+      index = @filtered_tags.index(current)
+      @filtered_tags.drop(index + 1).find { |tag| ancestors.include?(tag.dig("commit", "sha")) } || previous
+    end
+
     def single_release_filter?(selected)
       return false if since_tag || due_tag || options[:unreleased_only] || options[:exclude_tags]
 
