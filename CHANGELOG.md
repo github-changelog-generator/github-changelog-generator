@@ -1,5 +1,11 @@
 # Changelog
 
+## [v1.22.1](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.22.1) (2026-12-14)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.22.0...v1.22.1)
+
+- Fix the comparison link and exclude earlier issues and pull requests when `--exclude-tags-regex` selects a single release without an explicit or inferred tag range. The generator may look up additional tag dates to find the previous release. [#725](https://github.com/github-changelog-generator/github-changelog-generator/issues/725) [#1095](https://github.com/github-changelog-generator/github-changelog-generator/pull/1095)
+
 ## [v1.22.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.22.0) (2026-12-14)
 
 [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.21.0...v1.22.0)
