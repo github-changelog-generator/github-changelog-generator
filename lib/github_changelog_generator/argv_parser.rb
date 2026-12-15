@@ -27,7 +27,7 @@ module GitHubChangelogGenerator
         opts.on("-p", "--project PROJECT", "Name of project on GitHub. Defaults to the current git remote repository when available.") do |last|
           options[:project] = last
         end
-        opts.on("-t", "--token TOKEN", "To make more than 50 requests per hour your GitHub token is required. You can generate it at: https://github.com/settings/tokens/new") do |last|
+        opts.on("-t", "--token TOKEN", "To make more than 60 requests per hour your GitHub token is required. You can generate it at: https://github.com/settings/tokens/new") do |last|
           options[:token] = last
         end
         opts.on("-f", "--date-format FORMAT", "Date format. Default is %Y-%m-%d.") do |last|
