@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="title">
+  <title id="title">Changelog with a Git branch</title>
+  <defs>
+    <linearGradient id="ink" x2="0.85" y2="1">
+      <stop stop-color="#3437a4"/>
+      <stop offset="1" stop-color="#111638"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="124" height="124" rx="30" fill="url(#ink)" stroke="#858afa" stroke-width="3"/>
+  <g fill="none" stroke-width="8" stroke-linecap="round">
+    <path d="M33 95V33M57 33h40M57 95h26" stroke="#fff"/>
+    <path d="M33 84C33 62 61 74 61 57V54M83 54h14" stroke="#51f1cb"/>
+  </g>
+  <circle cx="33" cy="33" r="10" fill="#fff"/>
+  <circle cx="33" cy="95" r="10" fill="#fff"/>
+  <circle cx="61" cy="54" r="10" fill="#51f1cb"/>
+</svg>

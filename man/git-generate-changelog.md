@@ -21,7 +21,7 @@ Automatically generate changelog from your tags, issues, labels and pull request
 
   -t, --token TOKEN
 
-  To make more than 50 requests per hour your GitHub token is required. You can generate it at: https://github.com/settings/tokens/new
+  To make more than 60 requests per hour your GitHub token is required. You can generate it at: https://github.com/settings/tokens/new
 
   -f, --date-format FORMAT
 
