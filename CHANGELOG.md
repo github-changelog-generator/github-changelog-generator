@@ -1,5 +1,13 @@
 # Changelog
 
+## [v1.23.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.23.0) (2026-12-15)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.22.1...v1.23.0)
+
+- On parallel release branches, comparison links now prefer an earlier tag in the current release’s ancestry. If ancestry is unavailable, the previous chronological tag is used. Issue grouping stays unchanged. [#497](https://github.com/github-changelog-generator/github-changelog-generator/issues/497) [#1098](https://github.com/github-changelog-generator/github-changelog-generator/pull/1098)
+- Use `--exclude-converted-issues` to skip closed issues that uniquely match a GitHub Discussion by author, creation time and title or nonempty body. This optional heuristic requires read access to Discussions and adds one request per page. [#940](https://github.com/github-changelog-generator/github-changelog-generator/issues/940) [#1097](https://github.com/github-changelog-generator/github-changelog-generator/pull/1097)
+- Refresh the logo and README, add preview and GitHub Actions examples, and correct the unauthenticated GitHub.com REST API limit in the CLI and manuals. [#1099](https://github.com/github-changelog-generator/github-changelog-generator/pull/1099)
+
 ## [v1.22.1](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.22.1) (2026-12-14)
 
 [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.22.0...v1.22.1)

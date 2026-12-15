@@ -91,7 +91,7 @@ workspace for a later step to review or upload as an artifact.
   env:
     CHANGELOG_GITHUB_TOKEN: ${{ github.token }}
   run: |
-    gem install github_changelog_generator --version 1.22.1 --no-document
+    gem install github_changelog_generator --version 1.23.0 --no-document
     github_changelog_generator --output CHANGELOG.preview.md
 ```
 
@@ -223,7 +223,7 @@ open the repository and that the token grants access to its contents.
 
 ### Issues converted to discussions
 
-**Available on `master` after v1.22.1.**
+**Available since v1.23.0.**
 
 Use `--exclude-converted-issues` to check closed issues against the repository's
 Discussions. Some older conversions appear as completed issues in the GitHub API.
