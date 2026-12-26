@@ -90,6 +90,11 @@ module GitHubChangelogGenerator
       expect(output).not_to include("https://example.com/3")
     end
 
+    it "never strips the configured header from a generated release summary" do
+      issues.first.merge!("labels" => [{ "name" => "summary" }], "body" => "## Changelog details\n\nSee # Changelog.")
+      expect(generate).to include("## Changelog details\n\nSee # Changelog.")
+    end
+
     context "with pull requests" do
       let(:pulls) do
         [8, 7, 9].map do |number|

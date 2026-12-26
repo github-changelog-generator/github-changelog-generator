@@ -60,8 +60,10 @@ module GitHubChangelogGenerator
               else
                 generate_entries_for_all_tags
               end
-        log += File.read(@options[:base], encoding: "UTF-8") if File.file?(@options[:base])
-        log = remove_old_fixed_string(log)
+        if File.file?(@options[:base])
+          base = File.read(@options[:base], encoding: "UTF-8")
+          log += remove_old_fixed_string(base)
+        end
         log = insert_fixed_string(log)
         @log = log
       end
@@ -193,12 +195,18 @@ module GitHubChangelogGenerator
       updated.is_a?(Time) && updated < cutoff
     end
 
-    # Remove the previously assigned fixed message.
+    # Strip only the generated wrapper around a base file. The same strings
+    # can appear in handwritten notes, code examples and release summaries.
     # @param log [String] Old lines are fixed
     def remove_old_fixed_string(log)
-      log.gsub!(/#{Regexp.escape(@options[:frontmatter])}/, "") if @options[:frontmatter]
-      log.gsub!(/#{Regexp.escape(@options[:header])}(?:\r?\n){,2}/, "") if @options[:header].present?
-      log.gsub!(/(?:\r?\n){,2}#{Regexp.escape(CREDIT_LINE.chomp)}(?:\r?\n|\z)/, "")
+      log.delete_prefix!(@options[:frontmatter]) if @options[:frontmatter].present?
+      if @options[:header].present?
+        header = Regexp.escape(@options[:header])
+        # Older output may have repeated headers or no break before the first release.
+        log.sub!(/\A(?:#{header}(?:(?:\r?\n){1,2}|(?=## )|\z))+/, "")
+      end
+      credit = /(?:\A|(?:\r?\n){1,2})#{Regexp.escape(CREDIT_LINE.chomp)}(?:\r?\n)?\z/
+      log.sub!(credit, "") while log.match?(credit)
       log
     end
 
