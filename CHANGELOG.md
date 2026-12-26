@@ -1,5 +1,18 @@
 # Changelog
 
+## [v1.24.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.24.0) (2026-12-26)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.23.0...v1.24.0)
+
+- Generate notes for the latest tagged release with `--last-tags 1 --no-unreleased`. Add `--skip-empty-releases` to count only releases with visible changes. Hidden tags still delimit issue dates and comparisons. [#996](https://github.com/github-changelog-generator/github-changelog-generator/issues/996) [#775](https://github.com/github-changelog-generator/github-changelog-generator/issues/775) [#311](https://github.com/github-changelog-generator/github-changelog-generator/issues/311) [#1104](https://github.com/github-changelog-generator/github-changelog-generator/pull/1104)
+- Use `--issue-line-date` for issue closing dates and PR merge dates. Set a fixed offset such as `--date-offset=-08:00` to shift displayed dates without moving changes between releases. [#1014](https://github.com/github-changelog-generator/github-changelog-generator/issues/1014) [#614](https://github.com/github-changelog-generator/github-changelog-generator/issues/614) [#1104](https://github.com/github-changelog-generator/github-changelog-generator/pull/1104)
+- List recently merged PRs first in each section with `--sort-prs-by-merge-date`, omit PRs by login with `--exclude-pr-authors`, or keep issue and PR numbers as plain text with `--no-issue-links`. [#719](https://github.com/github-changelog-generator/github-changelog-generator/issues/719) [#483](https://github.com/github-changelog-generator/github-changelog-generator/issues/483) [#670](https://github.com/github-changelog-generator/github-changelog-generator/issues/670) [#1104](https://github.com/github-changelog-generator/github-changelog-generator/pull/1104)
+- Allow Octokit versions from 4.6 up to, but excluding, 11. Event fetching now works without the preview constant removed in Octokit 10. [#1101](https://github.com/github-changelog-generator/github-changelog-generator/pull/1101)
+- Read UTF-8 base changelogs even under ASCII locales. The README also shows how to use a Markdown file as a multiline header. [#671](https://github.com/github-changelog-generator/github-changelog-generator/issues/671) [#754](https://github.com/github-changelog-generator/github-changelog-generator/issues/754) [#1102](https://github.com/github-changelog-generator/github-changelog-generator/pull/1102)
+- Shorten test fixture paths and check only relevant GitHub fields in recorded responses. The gem ships fewer redundant recordings. [#631](https://github.com/github-changelog-generator/github-changelog-generator/issues/631) [#688](https://github.com/github-changelog-generator/github-changelog-generator/issues/688) [#1103](https://github.com/github-changelog-generator/github-changelog-generator/pull/1103)
+
+All new output options are opt-in. No configuration change is needed for UTF-8 changelogs. If your base file uses another encoding, convert it to UTF-8 before upgrading.
+
 ## [v1.23.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.23.0) (2026-12-15)
 
 [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.22.1...v1.23.0)
