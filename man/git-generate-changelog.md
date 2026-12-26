@@ -119,6 +119,34 @@ Automatically generate changelog from your tags, issues, labels and pull request
 
   Use GitHub tags instead of Markdown links for the author of an issue or pull-request.
 
+  --last-tags N
+
+  Show the latest N tagged releases in the selected range. Unreleased and base entries do not count.
+
+  --[no-]skip-empty-releases
+
+  Hide empty tagged releases before counting them. Keep their original comparison and date boundaries.
+
+  --date-offset OFFSET
+
+  Display dates with a fixed UTC offset such as -08:00 or +05:30. Release boundaries stay unchanged.
+
+  --[no-]issue-line-date
+
+  Show the issue closing date or pull request merge date using the configured date format.
+
+  --[no-]issue-links
+
+  Link issue and pull request numbers. Default is true.
+
+  --exclude-pr-authors x,y,z
+
+  Exclude pull requests by these GitHub logins, ignoring case.
+
+  --[no-]sort-prs-by-merge-date
+
+  Show the most recently merged pull requests first within each section.
+
   --unreleased-only
 
   Generate log from unreleased closed issues only.

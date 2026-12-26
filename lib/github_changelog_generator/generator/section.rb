@@ -66,7 +66,12 @@ module GitHubChangelogGenerator
     def get_string_for_issue(issue)
       encapsulated_title = encapsulate_string issue["title"]
 
-      title_with_number = "#{encapsulated_title} [\\##{issue['number']}](#{issue['html_url']})"
+      number = "\\##{issue['number']}"
+      number = "[#{number}](#{issue['html_url']})" unless @options[:issue_links] == false
+      title_with_number = "#{encapsulated_title} #{number}"
+      if @options[:issue_line_date] && (date = issue["merged_at"] || issue["closed_at"])
+        title_with_number = "#{@entry.format_date(date)} #{title_with_number}"
+      end
       title_with_number = "#{title_with_number}#{@entry.line_labels_for(issue)}" if @options[:issue_line_labels].present?
       line = issue_line_with_user(title_with_number, issue)
       issue_line_with_body(line, issue)

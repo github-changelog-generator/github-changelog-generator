@@ -31,6 +31,7 @@ module GitHubChangelogGenerator
       configure_sections
       contributors_on_own_line
       date_format
+      date_offset
       deprecated_labels
       deprecated_prefix
       due_tag
@@ -38,6 +39,7 @@ module GitHubChangelogGenerator
       enhancement_prefix
       exclude_converted_issues
       exclude_labels
+      exclude_pr_authors
       exclude_tags
       exclude_tags_regex
       filter_issues_by_milestone
@@ -54,7 +56,10 @@ module GitHubChangelogGenerator
       issue_prefix
       issue_line_labels
       issue_line_body
+      issue_line_date
+      issue_links
       issues
+      last_tags
       max_issues
       merge_prefix
       output
@@ -70,6 +75,8 @@ module GitHubChangelogGenerator
       simple_list
       since_tag
       since_commit
+      skip_empty_releases
+      sort_prs_by_merge_date
       ssl_ca_file
       summary_labels
       summary_prefix

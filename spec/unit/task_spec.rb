@@ -32,6 +32,22 @@ RSpec.describe GitHubChangelogGenerator::RakeTask do
     expect(options[:unreleased]).to be(false)
   end
 
+  it "passes release selection and formatting settings through to the generator" do
+    File.write(".github_changelog_generator", "user=owner\nproject=repo\nexclude-pr-authors=bot,octocat\nissue-links=true\n")
+    options = run_task do |task|
+      task.last_tags = 2
+      task.skip_empty_releases = true
+      task.date_offset = "+05:30"
+      task.issue_line_date = true
+      task.issue_links = false
+      task.sort_prs_by_merge_date = true
+    end
+
+    expect(options.to_hash).to include(last_tags: 2, skip_empty_releases: true, date_offset: "+05:30",
+                                       issue_line_date: true, issue_links: false, sort_prs_by_merge_date: true,
+                                       exclude_pr_authors: %w[bot octocat])
+  end
+
   it "supports an alternate path" do
     File.write("custom.conf", "user=owner\nproject=repo\noutput=custom.md\n")
     run_task { |task| task.config_file = "custom.conf" }

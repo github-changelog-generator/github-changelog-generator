@@ -59,13 +59,16 @@ module GitHubChangelogGenerator
       [key.tr("-", "_").to_sym, value.gsub(/[\n\r]+/, "")]
     end
 
-    KNOWN_ARRAY_KEYS = %i[exclude_labels include_labels
+    KNOWN_ARRAY_KEYS = %i[exclude_labels include_labels exclude_pr_authors
                           summary_labels breaking_labels enhancement_labels bug_labels
                           deprecated_labels removed_labels security_labels
                           issue_line_labels between_tags exclude_tags]
     KNOWN_INTEGER_KEYS = [:max_issues]
 
     def convert_value(value, option_name)
+      # Keep the literal count (including "1") for validation by the generator.
+      return value if option_name == :last_tags
+
       if KNOWN_ARRAY_KEYS.include?(option_name)
         value.split(",")
       elsif KNOWN_INTEGER_KEYS.include?(option_name)
