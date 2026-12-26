@@ -48,6 +48,7 @@ module GitHubChangelogGenerator
     #
     # @return [String] Generated changelog file
     def compound_changelog
+      validate_output_options
       @options.load_custom_ruby_files
 
       Sync do
@@ -68,6 +69,12 @@ module GitHubChangelogGenerator
 
     private
 
+    def validate_output_options
+      unless options[:last_tags].nil? || /\A[1-9]\d*\z/.match?(options[:last_tags].to_s)
+        raise ChangelogGeneratorError, "--last-tags requires a positive integer"
+      end
+    end
+
     # Generate log only between 2 specified tags
     # @param [String] older_tag all issues before this tag date will be excluded. May be nil, if it's first tag
     # @param [String] newer_tag all issue after this tag will be excluded. May be nil for unreleased section
@@ -87,7 +94,7 @@ module GitHubChangelogGenerator
           comparison_tag(older_tag, newer_tag)["name"]
         end
 
-      Entry.new(options).generate_entry_for_tag(filtered_pull_requests, filtered_issues, newer_tag_name, newer_tag_link, newer_tag_time, older_tag_name)
+      Entry.new(options).generate_entry_for_tag(filtered_pull_requests, filtered_issues, newer_tag_name, newer_tag_link, newer_tag_time, older_tag_name, tagged: !newer_tag.nil?)
     end
 
     # Filters issues and pull requests based on, respectively, `actual_date`
@@ -116,9 +123,16 @@ module GitHubChangelogGenerator
 
       entries = generate_unreleased_entry
 
-      @tag_section_mapping.each_pair do |_tag_section, left_right_tags|
-        older_tag, newer_tag = left_right_tags
-        entries += generate_entry_between_tags(older_tag, newer_tag)
+      # Limit rendered entries only. Keep the original history for comparisons,
+      # milestone assignment and issue date windows.
+      remaining = options[:last_tags]&.to_i
+      @tag_section_mapping.each_value do |older_tag, newer_tag|
+        entry = generate_entry_between_tags(older_tag, newer_tag)
+        next if entry.empty?
+
+        entries += entry
+        remaining -= 1 if remaining
+        break if remaining == 0
       end
 
       entries

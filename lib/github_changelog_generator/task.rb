@@ -13,7 +13,7 @@ module GitHubChangelogGenerator
                   header merge_prefix issues
                   add_issues_wo_labels add_pr_wo_labels
                   pulls filter_issues_by_milestone author
-                  unreleased_only unreleased unreleased_label
+                  unreleased_only unreleased unreleased_label last_tags skip_empty_releases
                   compare_link include_labels exclude_labels exclude_converted_issues
                   bug_labels enhancement_labels include_tags_regex
                   between_tags exclude_tags exclude_tags_regex since_tag incremental max_issues

@@ -29,15 +29,18 @@ module GitHubChangelogGenerator
     # @param [Time] newer_tag_time Time of the newer tag
     # @param [Hash, nil] older_tag_name Older tag, used for the links. Could be nil for last tag.
     # @return [String] Ready and parsed section content.
-    def generate_entry_for_tag(pull_requests, issues, newer_tag_name, newer_tag_link, newer_tag_time, older_tag_name) # rubocop:disable Metrics/ParameterLists
+    def generate_entry_for_tag(pull_requests, issues, newer_tag_name, newer_tag_link, newer_tag_time, older_tag_name, tagged: true) # rubocop:disable Metrics/ParameterLists
       github_site = @options[:github_site] || "https://github.com"
       project_url = "#{github_site}/#{@options[:user]}/#{@options[:project]}"
 
       create_sections
 
-      @content = generate_header(newer_tag_name, newer_tag_link, newer_tag_time, older_tag_name, project_url)
-      @content += generate_body(pull_requests, issues)
-      @content
+      body = generate_body(pull_requests, issues)
+      @content = if tagged && @options[:skip_empty_releases] && body.blank?
+                   ""
+                 else
+                   generate_header(newer_tag_name, newer_tag_link, newer_tag_time, older_tag_name, project_url) + body
+                 end
     end
 
     # Select issues that can still appear in a release summary with --no-issues.

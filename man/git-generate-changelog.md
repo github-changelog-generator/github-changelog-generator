@@ -119,6 +119,14 @@ Automatically generate changelog from your tags, issues, labels and pull request
 
   Use GitHub tags instead of Markdown links for the author of an issue or pull-request.
 
+  --last-tags N
+
+  Show the latest N tagged releases in the selected range. Unreleased and base entries do not count.
+
+  --[no-]skip-empty-releases
+
+  Hide empty tagged releases before counting them. Keep their original comparison and date boundaries.
+
   --unreleased-only
 
   Generate log from unreleased closed issues only.

@@ -71,6 +71,18 @@ gh release create v1.1.0 --verify-tag --title v1.1.0 --notes-file notes.md
 For a changelog of all published releases, use `--no-unreleased`.
 Use `--unreleased-only` for a preview of changes since the latest tag.
 
+To generate notes for just the latest tagged release without knowing its name, run
+
+```sh
+github_changelog_generator --last-tags 1 --no-unreleased --output latest.md
+```
+
+Use `--last-tags 3 --skip-empty-releases` to show the three most recent
+nonempty tagged releases in the selected range. Hidden tags still determine
+comparison links and issue boundaries. Unreleased changes, an explicit
+`--future-release` and entries appended from `--base` do not count toward
+the limit. These options limit output and do not reduce API requests.
+
 ## GitHub Actions
 
 Add these permissions to a job that checks out your repository and sets up Ruby.

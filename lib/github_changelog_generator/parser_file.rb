@@ -66,6 +66,9 @@ module GitHubChangelogGenerator
     KNOWN_INTEGER_KEYS = [:max_issues]
 
     def convert_value(value, option_name)
+      # Keep the literal count (including "1") for validation by the generator.
+      return value if option_name == :last_tags
+
       if KNOWN_ARRAY_KEYS.include?(option_name)
         value.split(",")
       elsif KNOWN_INTEGER_KEYS.include?(option_name)

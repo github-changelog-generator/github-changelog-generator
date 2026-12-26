@@ -103,6 +103,12 @@ module GitHubChangelogGenerator
         opts.on("--usernames-as-github-logins", "Use GitHub tags instead of Markdown links for the author of an issue or pull-request.") do |v|
           options[:usernames_as_github_logins] = v
         end
+        opts.on("--last-tags N", "Show only the latest N tagged releases. Unreleased is separate.") do |count|
+          options[:last_tags] = count
+        end
+        opts.on("--[no-]skip-empty-releases", "Hide tagged releases with no visible changes.") do |value|
+          options[:skip_empty_releases] = value
+        end
         opts.on("--unreleased-only", "Generate log from unreleased closed issues only.") do |v|
           options[:unreleased_only] = v
         end

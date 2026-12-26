@@ -55,6 +55,7 @@ module GitHubChangelogGenerator
       issue_line_labels
       issue_line_body
       issues
+      last_tags
       max_issues
       merge_prefix
       output
@@ -70,6 +71,7 @@ module GitHubChangelogGenerator
       simple_list
       since_tag
       since_commit
+      skip_empty_releases
       ssl_ca_file
       summary_labels
       summary_prefix
