@@ -198,7 +198,13 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       fetched_count = 0
       mutex = Mutex.new
       # Add accept option explicitly for disabling the warning of preview API.
-      preview = { accept: Octokit::Preview::PREVIEW_TYPES[:project_card_events] }
+      # octokit 10 removed Octokit::Preview.
+      preview =
+        if defined?(Octokit::Preview::PREVIEW_TYPES)
+          { accept: Octokit::Preview::PREVIEW_TYPES[:project_card_events] }
+        else
+          {}
+        end
 
       barrier = Async::Barrier.new
       semaphore = Async::Semaphore.new(MAXIMUM_CONNECTIONS, parent: barrier)
