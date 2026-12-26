@@ -59,7 +59,7 @@ module GitHubChangelogGenerator
       [key.tr("-", "_").to_sym, value.gsub(/[\n\r]+/, "")]
     end
 
-    KNOWN_ARRAY_KEYS = %i[exclude_labels include_labels
+    KNOWN_ARRAY_KEYS = %i[exclude_labels include_labels exclude_pr_authors
                           summary_labels breaking_labels enhancement_labels bug_labels
                           deprecated_labels removed_labels security_labels
                           issue_line_labels between_tags exclude_tags]

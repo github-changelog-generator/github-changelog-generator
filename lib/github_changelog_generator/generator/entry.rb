@@ -50,6 +50,11 @@ module GitHubChangelogGenerator
       issues.select { |issue| issue["labels"].any? { |label| labels.include?(label["name"]) } }
     end
 
+    def format_date(time)
+      time = time.getlocal(@options[:date_offset]) if @options[:date_offset]
+      time.strftime(@options[:date_format])
+    end
+
     def line_labels_for(issue)
       labels = if @options[:issue_line_labels] == ["ALL"]
                  issue["labels"]
@@ -107,7 +112,7 @@ module GitHubChangelogGenerator
       header = ""
 
       # Generate date string:
-      time_string = newer_tag_time.strftime(@options[:date_format])
+      time_string = format_date(newer_tag_time)
 
       # Generate tag name and link
       release_url = if @options[:release_url]
@@ -167,6 +172,7 @@ module GitHubChangelogGenerator
         sort_labeled_issues(issues, summary_sections)
       end
       if @options[:pulls]
+        pull_requests = pull_requests.sort_by { |pr| [pr["merged_at"], pr["number"]] }.reverse if @options[:sort_prs_by_merge_date]
         unmapped_pull_requests = sort_labeled_issues(pull_requests)
         add_unmapped_section(unmapped_pull_requests)
       end

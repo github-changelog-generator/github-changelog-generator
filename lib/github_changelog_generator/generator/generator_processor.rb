@@ -204,6 +204,10 @@ module GitHubChangelogGenerator
     # @return [Array] filtered PR's
     def get_filtered_pull_requests(pull_requests)
       pull_requests = filter_array_by_labels(pull_requests)
+      if options[:exclude_pr_authors].present?
+        excluded = options[:exclude_pr_authors].compact.map { |login| login.strip.downcase }.reject(&:empty?)
+        pull_requests = pull_requests.reject { |pr| excluded.include?(pr.dig("user", "login")&.downcase) }
+      end
       pull_requests = filter_merged_pull_requests(pull_requests)
       puts "Filtered pull requests: #{pull_requests.count}" if options[:verbose]
       pull_requests

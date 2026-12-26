@@ -128,6 +128,20 @@ quoted argument in a POSIX shell. Include the title in the file.
 github_changelog_generator --header-label "$(cat HEADER.md)" --output preview.md
 ```
 
+### Dates and pull requests
+
+- `--issue-line-date` prefixes each issue with its closing date and each PR with
+  its merge date. Both use `--date-format`. Summary bodies stay as written.
+- `--date-offset=-08:00` shifts displayed dates, including release headings,
+  without changing release boundaries. This is a fixed offset with no daylight
+  saving adjustment. Dates default to UTC.
+- `--sort-prs-by-merge-date` lists PRs newest first within each section.
+  Ties use the higher PR number first. Issue order stays the same.
+- `--exclude-pr-authors 'octocat,dependabot[bot]'` skips PRs by those logins
+  (case-insensitive). Quote the list in your shell if it contains brackets.
+- `--no-issue-links` keeps the issue and PR numbers as plain text. Author,
+  label and release links are separate.
+
 ### Labels and milestones
 
 - Use `bug` and `enhancement` to group fixes and improvements.

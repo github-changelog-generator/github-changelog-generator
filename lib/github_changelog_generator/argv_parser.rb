@@ -103,6 +103,21 @@ module GitHubChangelogGenerator
         opts.on("--usernames-as-github-logins", "Use GitHub tags instead of Markdown links for the author of an issue or pull-request.") do |v|
           options[:usernames_as_github_logins] = v
         end
+        opts.on("--date-offset OFFSET", "Display dates with a fixed UTC offset, e.g. --date-offset=-08:00.") do |offset|
+          options[:date_offset] = offset
+        end
+        opts.on("--[no-]issue-line-date", "Prefix each issue or PR with its closing or merge date.") do |value|
+          options[:issue_line_date] = value
+        end
+        opts.on("--[no-]issue-links", "Link issue and PR numbers. Default is true.") do |value|
+          options[:issue_links] = value
+        end
+        opts.on("--exclude-pr-authors x,y,z", Array, "Skip pull requests by these GitHub logins.") do |logins|
+          options[:exclude_pr_authors] = logins
+        end
+        opts.on("--[no-]sort-prs-by-merge-date", "Show the most recently merged PRs first within each section.") do |value|
+          options[:sort_prs_by_merge_date] = value
+        end
         opts.on("--last-tags N", "Show only the latest N tagged releases. Unreleased is separate.") do |count|
           options[:last_tags] = count
         end

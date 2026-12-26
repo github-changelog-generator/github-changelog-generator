@@ -70,9 +70,11 @@ module GitHubChangelogGenerator
     private
 
     def validate_output_options
-      unless options[:last_tags].nil? || /\A[1-9]\d*\z/.match?(options[:last_tags].to_s)
-        raise ChangelogGeneratorError, "--last-tags requires a positive integer"
-      end
+      offset = options[:date_offset]
+      raise ChangelogGeneratorError, "--date-offset requires a signed UTC offset such as -08:00 or +05:30" unless offset.nil? || /\A[+-](?:[01]\d|2[0-3]):[0-5]\d\z/.match?(offset.to_s)
+
+      count = options[:last_tags]
+      raise ChangelogGeneratorError, "--last-tags requires a positive integer" unless count.nil? || /\A[1-9]\d*\z/.match?(count.to_s)
     end
 
     # Generate log only between 2 specified tags
