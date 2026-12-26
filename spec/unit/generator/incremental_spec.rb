@@ -107,6 +107,26 @@ module GitHubChangelogGenerator
       Encoding.default_external = original
     end
 
+    it "accepts legacy notes in Ruby's external encoding and still prefers valid UTF-8" do
+      original = Encoding.default_external
+      legacy = Encoding.find("Windows-1252")
+      notes = "## [v1]\n\n## Changelog details\n\nCafé costs €2.\n"
+      Encoding.default_external = legacy
+      [legacy, Encoding::UTF_8].each do |encoding|
+        Tempfile.create do |file|
+          file.binmode
+          file.write(notes.encode(encoding))
+          file.flush
+          output = generate("--base", file.path)
+          expect(output.encoding).to eq(Encoding::UTF_8)
+          expect(output).to include("compare/v1...v2", notes)
+          expect(output).not_to include("Item 1")
+        end
+      end
+    ensure
+      Encoding.default_external = original
+    end
+
     it "accepts a multiline Markdown header read by the shell" do
       header = "# Changes\n\n**Legend**\n\n- Fixes"
       expect(generate("--header-label", header)).to start_with("#{header}\n\n## [v2]")

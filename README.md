@@ -74,7 +74,7 @@ Use `--unreleased-only` for a preview of changes since the latest tag.
 To generate notes for just the latest tagged release without knowing its name, run
 
 ```sh
-github_changelog_generator --last-tags 1 --no-unreleased --output latest.md
+github_changelog_generator --last-tags 1 --no-unreleased --base "" --output latest.md
 ```
 
 Use `--last-tags 3 --skip-empty-releases` to show the three most recent
@@ -207,8 +207,10 @@ Set `config.config_file = "release.conf"` to select another file or
 
 ## Migrating from a manual changelog
 
-Save the existing entries as a UTF-8 file named `HISTORY.md`. The generator automatically appends
-that file after the new entries. Use `--base` to select a different file.
+Save the existing entries as a UTF-8 file named `HISTORY.md`. The generator
+automatically appends that file after the new entries. For files that are
+not valid UTF-8, it tries Ruby's default external encoding and converts the
+notes to UTF-8. Use `--base` to select another file or `--base ""` to skip it.
 For example, if the last handwritten release was `v1.0.0`, run
 
 ```sh
