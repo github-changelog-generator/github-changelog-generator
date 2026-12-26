@@ -81,8 +81,20 @@ module GitHubChangelogGenerator
       end
     end
 
+    # Prefer UTF-8 even under an ASCII locale. Older base files may use
+    # Ruby's default external encoding, which was used before v1.24.
+    def self.read_text(file_path)
+      text = File.read(file_path, encoding: "UTF-8")
+      return text if text.valid_encoding?
+
+      text.force_encoding(Encoding.default_external)
+      raise ArgumentError, "Invalid base file encoding (expected UTF-8 or #{text.encoding})" unless text.valid_encoding?
+
+      text.encode(Encoding::UTF_8)
+    end
+
     def read(file_path)
-      parse File.read(file_path, encoding: "UTF-8")
+      parse Reader.read_text(file_path)
     end
   end
 end

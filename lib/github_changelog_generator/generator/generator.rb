@@ -61,7 +61,7 @@ module GitHubChangelogGenerator
                 generate_entries_for_all_tags
               end
         if File.file?(@options[:base])
-          base = File.read(@options[:base], encoding: "UTF-8")
+          base = Reader.read_text(@options[:base])
           log += remove_old_fixed_string(base)
         end
         log = insert_fixed_string(log)
