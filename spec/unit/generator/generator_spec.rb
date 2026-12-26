@@ -84,10 +84,27 @@ RSpec.describe GitHubChangelogGenerator::Generator do
 
   context "when the given base file has previously appended template messages" do
     describe "#remove_old_fixed_string" do
+      it "preserves headings, inline text and examples inside the base when regenerated" do
+        body = "## [v1]\n\n## Changelog details\n\nSee # Changelog for context.\n\n```\n#{footer}```\n"
+        log = generator.send(:insert_fixed_string, body.dup)
+        expect(generator.send(:remove_old_fixed_string, log)).to eq(body)
+      end
+
+      it "keeps a longer leading title and embedded front matter" do
+        generator.options[:frontmatter] = "---\nlayout: post\n---\n"
+        body = "# Changelog examples\n\n---\nlayout: post\n---\n"
+        expect(generator.send(:remove_old_fixed_string, generator.options[:frontmatter] + body)).to eq(body)
+      end
+
       it "removes a credit at end of file without a final newline" do
         log = +"#{content}\n\n#{footer.chomp}"
 
         expect(generator.send(:remove_old_fixed_string, log)).to eq content
+      end
+
+      it "does not remove an inline quotation of the credit at the end" do
+        log = "The original credit reads #{footer}"
+        expect(generator.send(:remove_old_fixed_string, log.dup)).to eq(log)
       end
 
       it "removes a CRLF header and credit without rewriting the release body" do

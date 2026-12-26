@@ -439,11 +439,13 @@ describe GitHubChangelogGenerator::OctoFetcher do
         expect(pull_requests.size).to eq(14)
       end
 
-      it "returns correct pull request keys" do
+      it "returns a parsed merge timestamp and its commit SHA" do
         pull_requests = fetcher.fetch_closed_pull_requests
 
         pr = pull_requests.first
-        expect(pr).to include("number", "state", "merged_at", "merge_commit_sha", "user")
+        expect(pr).to include("number" => 21, "state" => "closed", "user" => hash_including("login" => "skywinder"),
+                              "merged_at" => Time.utc(2016, 1, 5, 9, 24, 27),
+                              "merge_commit_sha" => "48de6bd90d839c8fbe377c499d6d093a26f83f39")
       end
     end
   end
