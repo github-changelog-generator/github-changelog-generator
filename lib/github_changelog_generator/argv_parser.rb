@@ -27,7 +27,7 @@ module GitHubChangelogGenerator
         opts.on("-p", "--project PROJECT", "Name of project on GitHub. Defaults to the current git remote repository when available.") do |last|
           options[:project] = last
         end
-        opts.on("-t", "--token TOKEN", "To make more than 50 requests per hour your GitHub token is required. You can generate it at: https://github.com/settings/tokens/new") do |last|
+        opts.on("-t", "--token TOKEN", "To make more than 60 requests per hour your GitHub token is required. You can generate it at: https://github.com/settings/tokens/new") do |last|
           options[:token] = last
         end
         opts.on("-f", "--date-format FORMAT", "Date format. Default is %Y-%m-%d.") do |last|
@@ -118,6 +118,9 @@ module GitHubChangelogGenerator
         opts.on("--include-labels  x,y,z", Array, "Of the labeled issues, only include the ones with the specified labels.") do |list|
           options[:include_labels] = list
         end
+        opts.on("--[no-]exclude-converted-issues", "Skip likely issue-to-discussion conversions using the Discussions API.") do |value|
+          options[:exclude_converted_issues] = value
+        end
         opts.on("--exclude-labels  x,y,z", Array, "Issues with the specified labels will be excluded from changelog. Default is 'duplicate,question,invalid,wontfix'.") do |list|
           options[:exclude_labels] = list
         end
@@ -145,6 +148,9 @@ module GitHubChangelogGenerator
         opts.on("--issue-line-labels x,y,z", Array, 'The specified labels will be shown in brackets next to each matching issue. Use "ALL" to show all labels. Default is [].') do |list|
           options[:issue_line_labels] = list
         end
+        opts.on("--[no-]issue-line-body", "Include the first line of issue and pull request descriptions. Default is false.") do |value|
+          options[:issue_line_body] = value
+        end
         opts.on("--include-tags-regex REGEX", "Apply a regular expression on tag names so that they can be included, for example: --include-tags-regex \".*\+\d{1,}\".") do |last|
           options[:include_tags_regex] = last
         end
@@ -156,6 +162,9 @@ module GitHubChangelogGenerator
         end
         opts.on("--since-tag  x", "Changelog will start after specified tag.") do |v|
           options[:since_tag] = v
+        end
+        opts.on("--[no-]incremental", "Skip older event requests using --since-tag or the base changelog.") do |value|
+          options[:incremental] = value
         end
         opts.on("--due-tag  x", "Changelog will end before specified tag.") do |v|
           options[:due_tag] = v
@@ -178,7 +187,7 @@ module GitHubChangelogGenerator
         opts.on("--simple-list", "Create a simple list from issues and pull requests. Default is false.") do |v|
           options[:simple_list] = v
         end
-        opts.on("--future-release RELEASE-VERSION", "Put the unreleased changes in the specified release number.") do |future_release|
+        opts.on("--future-release RELEASE-VERSION", "Name the upcoming release and include it even when there are no closed issues or merged PRs.") do |future_release|
           options[:future_release] = future_release
         end
         opts.on("--release-branch RELEASE-BRANCH", "Limit pull requests to the release branch, such as master or release.") do |release_branch|
@@ -186,6 +195,9 @@ module GitHubChangelogGenerator
         end
         opts.on("--[no-]http-cache", "Use HTTP Cache to cache GitHub API requests (useful for large repos). Default is true.") do |http_cache|
           options[:http_cache] = http_cache
+        end
+        opts.on("--commit-cache DIR", "Cache individual GitHub commit lookups by SHA between runs.") do |dir|
+          options[:commit_cache] = dir
         end
         opts.on("--cache-file CACHE-FILE", "Filename to use for cache. Default is github-changelog-http-cache in a temporary directory.") do |cache_file|
           options[:cache_file] = cache_file
@@ -204,6 +216,9 @@ module GitHubChangelogGenerator
         end
         opts.on("--[no-]verbose", "Run verbosely. Default is true.") do |v|
           options[:verbose] = v
+        end
+        opts.on("--contributors-on-own-line", "Place contributors on their own line in italics. Default is false.") do |v|
+          options[:contributors_on_own_line] = v
         end
         opts.on("-v", "--version", "Print version number.") do |_v|
           puts "Version: #{GitHubChangelogGenerator::VERSION}"

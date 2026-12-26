@@ -59,7 +59,7 @@ module GitHubChangelogGenerator
               else
                 generate_entries_for_all_tags
               end
-        log += File.read(@options[:base]) if File.file?(@options[:base])
+        log += File.read(@options[:base], encoding: "UTF-8") if File.file?(@options[:base])
         log = remove_old_fixed_string(log)
         log = insert_fixed_string(log)
         @log = log
@@ -74,10 +74,7 @@ module GitHubChangelogGenerator
     def generate_entry_between_tags(older_tag, newer_tag)
       filtered_issues, filtered_pull_requests = filter_issues_for_tags(newer_tag, older_tag)
 
-      if newer_tag.nil? && filtered_issues.empty? && filtered_pull_requests.empty?
-        # do not generate empty unreleased section
-        return +""
-      end
+      return +"" if newer_tag.nil? && options[:future_release].blank? && filtered_issues.empty? && filtered_pull_requests.empty?
 
       newer_tag_link, newer_tag_name, newer_tag_time = detect_link_tag_time(newer_tag)
 
@@ -85,9 +82,9 @@ module GitHubChangelogGenerator
       # the SHA for the first commit.
       older_tag_name =
         if older_tag.nil?
-          @fetcher.oldest_commit["sha"]
+          @fetcher.oldest_commit&.[]("sha")
         else
-          older_tag["name"]
+          comparison_tag(older_tag, newer_tag)["name"]
         end
 
       Entry.new(options).generate_entry_for_tag(filtered_pull_requests, filtered_issues, newer_tag_name, newer_tag_link, newer_tag_time, older_tag_name)
@@ -128,13 +125,9 @@ module GitHubChangelogGenerator
     end
 
     def generate_unreleased_entry
-      entry = +""
-      if options[:unreleased]
-        start_tag        = @filtered_tags[0] || @sorted_tags.last
-        unreleased_entry = generate_entry_between_tags(start_tag, nil)
-        entry           += unreleased_entry if unreleased_entry
-      end
-      entry
+      return +"" unless options[:unreleased]
+
+      generate_entry_between_tags(@filtered_tags.first || @sorted_tags.last, nil)
     end
 
     # Fetches @pull_requests and @issues and filters them based on options.
@@ -148,6 +141,9 @@ module GitHubChangelogGenerator
       issues = Entry.new(options).summary_issues(issues) unless options[:issues]
       @issues = get_filtered_issues(issues)
 
+      compare_releases = options[:compare_link] && @filtered_tags.to_a.size > 1 && !options[:unreleased_only]
+      @fetcher.fetch_tag_shas(@sorted_tags) if @pull_requests.any? || compare_releases
+      skip_previous_entries if options[:incremental] && since_tag
       fetch_events_for_issues_and_pr
       detect_actual_closed_dates(@issues + @pull_requests)
       prs_left = add_first_occurring_tag_to_prs(@sorted_tags, @pull_requests)
@@ -159,12 +155,34 @@ module GitHubChangelogGenerator
       nil
     end
 
+    def skip_previous_entries
+      boundary = @filtered_tags.last
+      return unless boundary && boundary["name"] == since_tag
+
+      cutoff = get_time_of_tag(boundary)
+      @issues.reject! { |issue| unchanged_before_tag?(issue, cutoff) }
+      return if @pull_requests.empty?
+
+      # A PR merged into a feature branch before the cutoff may ship later.
+      @pull_requests.reject! do |pr|
+        unchanged_before_tag?(pr, cutoff) && boundary["shas_in_tag"].include?(pr["merge_commit_sha"])
+      end
+    end
+
+    def unchanged_before_tag?(item, cutoff)
+      milestone = item["milestone"]
+      return false if options[:filter_issues_by_milestone] && milestone && find_tag_for_milestone(milestone)
+
+      updated = item["updated_at"]
+      updated.is_a?(Time) && updated < cutoff
+    end
+
     # Remove the previously assigned fixed message.
     # @param log [String] Old lines are fixed
     def remove_old_fixed_string(log)
       log.gsub!(/#{Regexp.escape(@options[:frontmatter])}/, "") if @options[:frontmatter]
-      log.gsub!(/#{Regexp.escape(@options[:header])}\n{,2}/, "")
-      log.gsub!(/\n{,2}#{Regexp.escape(CREDIT_LINE)}/, "") # Remove old credit lines
+      log.gsub!(/#{Regexp.escape(@options[:header])}(?:\r?\n){,2}/, "") if @options[:header].present?
+      log.gsub!(/(?:\r?\n){,2}#{Regexp.escape(CREDIT_LINE.chomp)}(?:\r?\n|\z)/, "")
       log
     end
 
@@ -174,7 +192,7 @@ module GitHubChangelogGenerator
     def insert_fixed_string(log)
       ins = +""
       ins += @options[:frontmatter] if @options[:frontmatter]
-      ins += "#{@options[:header]}\n\n"
+      ins += "#{@options[:header]}\n\n" if @options[:header].present?
       log.insert(0, ins)
       log += "\n\n#{CREDIT_LINE}"
       log

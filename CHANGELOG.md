@@ -1,5 +1,58 @@
 # Changelog
 
+## [v1.23.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.23.0) (2026-12-15)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.22.1...v1.23.0)
+
+- On parallel release branches, comparison links now prefer an earlier tag in the current release’s ancestry. If ancestry is unavailable, the previous chronological tag is used. Issue grouping stays unchanged. [#497](https://github.com/github-changelog-generator/github-changelog-generator/issues/497) [#1098](https://github.com/github-changelog-generator/github-changelog-generator/pull/1098)
+- Use `--exclude-converted-issues` to skip closed issues that uniquely match a GitHub Discussion by author, creation time and title or nonempty body. This optional heuristic requires read access to Discussions and adds one request per page. [#940](https://github.com/github-changelog-generator/github-changelog-generator/issues/940) [#1097](https://github.com/github-changelog-generator/github-changelog-generator/pull/1097)
+- Refresh the logo and README, add preview and GitHub Actions examples, and correct the unauthenticated GitHub.com REST API limit in the CLI and manuals. [#1099](https://github.com/github-changelog-generator/github-changelog-generator/pull/1099)
+
+## [v1.22.1](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.22.1) (2026-12-14)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.22.0...v1.22.1)
+
+- Fix the comparison link and exclude earlier issues and pull requests when `--exclude-tags-regex` selects a single release without an explicit or inferred tag range. The generator may look up additional tag dates to find the previous release. [#725](https://github.com/github-changelog-generator/github-changelog-generator/issues/725) [#1095](https://github.com/github-changelog-generator/github-changelog-generator/pull/1095)
+
+## [v1.22.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.22.0) (2026-12-14)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.21.0...v1.22.0)
+
+- Fetch pages of closed issues concurrently while preserving their order, and stop listing closed pull requests once all candidates are found. [#1093](https://github.com/github-changelog-generator/github-changelog-generator/pull/1093)
+- Use `--commit-cache DIR` to reuse individual GitHub commit lookups by full SHA across runs for up to 24 hours. [#1093](https://github.com/github-changelog-generator/github-changelog-generator/pull/1093)
+- Skip pull request event requests when the merge commit from the pull request list is already in the history of a tag. [#1092](https://github.com/github-changelog-generator/github-changelog-generator/pull/1092)
+
+## [v1.21.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.21.0) (2026-12-13)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.20.0...v1.21.0)
+
+- Use `--incremental` with `--since-tag` or a tag inferred from `--base` to skip historical GitHub event requests. [#1090](https://github.com/github-changelog-generator/github-changelog-generator/pull/1090)
+- Read project configuration in the Rake task and respect explicit overrides. [#1086](https://github.com/github-changelog-generator/github-changelog-generator/pull/1086)
+- Explain how to check repository access when GitHub returns 404 while listing tags. [#1087](https://github.com/github-changelog-generator/github-changelog-generator/pull/1087)
+- Keep an explicitly named `--future-release` even when it has no issues or pull requests. [#1088](https://github.com/github-changelog-generator/github-changelog-generator/pull/1088)
+
+## [v1.20.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.20.0) (2026-12-13)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.19.1...v1.20.0)
+
+- Use `--issue-line-body` to include the first line of each issue or pull request description. [#1084](https://github.com/github-changelog-generator/github-changelog-generator/pull/1084)
+- Avoid duplicate changelog credits when a base file uses CRLF or lacks a final newline. [#939](https://github.com/github-changelog-generator/github-changelog-generator/issues/939) [#1080](https://github.com/github-changelog-generator/github-changelog-generator/pull/1080)
+- Respect GitHub rate limit headers and retry throttled requests up to twice. [#1082](https://github.com/github-changelog-generator/github-changelog-generator/pull/1082)
+- Reuse commit lookups and avoid fetching the first page of tags, issues and pull requests twice. [#1081](https://github.com/github-changelog-generator/github-changelog-generator/pull/1081)
+- Skip commit date lookups for tags excluded by name or pattern. [#1083](https://github.com/github-changelog-generator/github-changelog-generator/pull/1083)
+- Match pull requests to merge dates in linear time and skip the closed PR request when no candidates remain. [#1085](https://github.com/github-changelog-generator/github-changelog-generator/pull/1085)
+
+## [v1.19.1](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.19.1) (2026-12-12)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.19.0...v1.19.1)
+
+- Retry GitHub requests after transient TLS read errors with an unexpected EOF. [#1074](https://github.com/github-changelog-generator/github-changelog-generator/pull/1074)
+- Preserve Markdown line breaks when the changelog header is empty. [#1075](https://github.com/github-changelog-generator/github-changelog-generator/pull/1075)
+- Keep older releases when `--due-tag` points to the newest tag. [#1077](https://github.com/github-changelog-generator/github-changelog-generator/pull/1077)
+- Avoid a crash when `--since-commit` excludes a parent commit. [#1078](https://github.com/github-changelog-generator/github-changelog-generator/pull/1078)
+- Add `--contributors-on-own-line` to display PR authors on a separate line. [#1004](https://github.com/github-changelog-generator/github-changelog-generator/pull/1004) ([finalburn](https://github.com/finalburn))
+- Add regression tests for label links in issue lines. [#1076](https://github.com/github-changelog-generator/github-changelog-generator/pull/1076)
+
 ## [v1.19.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.19.0) (2026-12-09)
 
 [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.18.1...v1.19.0)

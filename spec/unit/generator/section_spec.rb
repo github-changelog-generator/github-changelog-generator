@@ -5,6 +5,47 @@ module GitHubChangelogGenerator
     let(:options) { {} }
     subject(:section) { described_class.new(options) }
 
+    describe "#generate_content" do
+      let(:options) { { issues: [issue], options: { issue_line_labels: selection } } }
+      let(:issue) do
+        {
+          "title" => "Fix rendering",
+          "number" => 42,
+          "html_url" => "https://github.com/org/repo/issues/42",
+          "labels" => %w[bug docs].map do |name|
+            { "name" => name, "url" => "https://api.github.com/repos/org/repo/labels/#{name}" }
+          end
+        }
+      end
+      let(:line) { '- Fix rendering [\#42](https://github.com/org/repo/issues/42)' }
+      let(:bug) { "[[bug](https://github.com/org/repo/labels/bug)]" }
+      let(:docs) { "[[docs](https://github.com/org/repo/labels/docs)]" }
+
+      context "with ALL labels requested" do
+        let(:selection) { ["ALL"] }
+
+        it "links each label in issue order using the web URL" do
+          expect(section.generate_content).to eq "#{line} #{bug} #{docs}\n\n"
+        end
+      end
+
+      context "with specific labels requested" do
+        let(:selection) { %w[docs enhancement] }
+
+        it "only links matching labels" do
+          expect(section.generate_content).to eq "#{line} #{docs}\n\n"
+        end
+      end
+
+      context "with no labels requested" do
+        let(:selection) { [] }
+
+        it "leaves the issue line unchanged" do
+          expect(section.generate_content).to eq "#{line}\n\n"
+        end
+      end
+    end
+
     describe "#encapsulate_string" do
       let(:string) { "" }
 

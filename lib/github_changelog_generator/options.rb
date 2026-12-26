@@ -25,15 +25,18 @@ module GitHubChangelogGenerator
       bug_prefix
       cache_file
       cache_log
+      commit_cache
       config_file
       compare_link
       configure_sections
+      contributors_on_own_line
       date_format
       deprecated_labels
       deprecated_prefix
       due_tag
       enhancement_labels
       enhancement_prefix
+      exclude_converted_issues
       exclude_labels
       exclude_tags
       exclude_tags_regex
@@ -47,6 +50,7 @@ module GitHubChangelogGenerator
       http_cache
       include_labels
       include_tags_regex
+      incremental
       issue_prefix
       issue_line_labels
       issue_line_body

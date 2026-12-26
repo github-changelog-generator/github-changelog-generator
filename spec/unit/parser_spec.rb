@@ -10,6 +10,13 @@ describe GitHubChangelogGenerator::Parser do
   end
 
   describe ".parse_options" do
+    it "accepts both forms of the issue description switch" do
+      base_args = %w[--user owner --project repo --config-file does_not_exist --no-verbose]
+
+      expect(described_class.parse_options(base_args + ["--issue-line-body"])[:issue_line_body]).to be true
+      expect(described_class.parse_options(base_args + ["--no-issue-line-body"])[:issue_line_body]).to be false
+    end
+
     context "when required arguments are given" do
       let(:argv) { ["--user", "the user", "--project", "the_project"] }
 

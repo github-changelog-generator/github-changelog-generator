@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "tmpdir"
+require "digest"
 require "async"
 require "async/barrier"
 require "async/semaphore"
@@ -15,12 +16,12 @@ module GitHubChangelogGenerator
   class OctoFetcher
     PER_PAGE_NUMBER = 100
     MAXIMUM_CONNECTIONS = 50
-    MAX_FORBIDDEN_RETRIES = 100
+    MAX_RATE_LIMIT_RETRIES = 2
     CHANGELOG_GITHUB_TOKEN = "CHANGELOG_GITHUB_TOKEN"
     GH_RATE_LIMIT_EXCEEDED_MSG = "Warning: Can't finish operation: GitHub API rate limit exceeded, changelog may be " \
     "missing some issues. You can limit the number of issues fetched using the `--max-issues NUM` argument."
     NO_TOKEN_PROVIDED = "Warning: No token provided (-t option) and variable $CHANGELOG_GITHUB_TOKEN was not found. " \
-    "This script can make only 50 requests to GitHub API per hour without a token!"
+    "This script can make only 60 requests to GitHub API per hour without a token!"
 
     # @param options [Hash] Options passed in
     # @option options [String] :user GitHub username
@@ -36,6 +37,7 @@ module GitHubChangelogGenerator
       @since        = @options[:since]
       @http_cache   = @options[:http_cache]
       @commits      = []
+      @commits_by_sha = {}
       @branches     = nil
       @graph        = nil
       @client = nil
@@ -98,6 +100,9 @@ module GitHubChangelogGenerator
       print "Fetching tags...\r" if @options[:verbose]
 
       check_github_response { github_fetch_tags }
+    rescue Octokit::NotFound
+      sys_abort("Cannot list tags for #{user_project} (HTTP 404). Check the repository owner and name. " \
+                "If the repository is private, verify that your token has read access to it.")
     end
 
     def get_all_tags # rubocop:disable Naming/AccessorMethodName
@@ -105,39 +110,14 @@ module GitHubChangelogGenerator
       fetch_all_tags
     end
 
-    # Returns the number of pages for a API call
-    #
-    # @return [Integer] number of pages for this API call in total
-    # @param [Object] request_options
-    # @param [Object] method
-    # @param [Object] client
-    def calculate_pages(client, method, request_options)
-      # Makes the first API call so that we can call last_response
-      check_github_response do
-        client.send(method, user_project, DEFAULT_REQUEST_OPTIONS.merge(request_options))
-      end
-
-      last_response = client.last_response
-
-      if (last_pg = last_response.rels[:last])
-        querystring_as_hash(last_pg.href)["page"].to_i
-      else
-        1
-      end
-    end
-
     # Fill input array with tags
     #
     # @return [Array <Hash>] array of tags in repo
     def github_fetch_tags
       tags = []
-      page_i = 0
-      count_pages = calculate_pages(client, "tags", {})
-
       iterate_pages(client, "tags") do |new_tags|
-        page_i += PER_PAGE_NUMBER
-        print_in_same_line("Fetching tags... #{page_i}/#{count_pages * PER_PAGE_NUMBER}")
         tags.concat(new_tags)
+        print_in_same_line("Fetching tags... #{tags.length}")
       end
       print_empty_line
 
@@ -164,38 +144,45 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     def fetch_closed_issues_and_pr
       print "Fetching closed issues...\r" if @options[:verbose]
       issues = []
-      page_i = 0
-      count_pages = calculate_pages(client, "issues", closed_pr_options)
-
-      iterate_pages(client, "issues", **closed_pr_options) do |new_issues|
-        page_i += PER_PAGE_NUMBER
-        print_in_same_line("Fetching issues... #{page_i}/#{count_pages * PER_PAGE_NUMBER}")
-        issues.concat(new_issues)
-        break if @options[:max_issues] && issues.length >= @options[:max_issues]
+      if @options[:max_issues]
+        iterate_pages(client, "issues", **closed_pr_options) do |page|
+          issues.concat(page)
+          print_in_same_line("Fetching issues... #{issues.length}")
+          break if issues.length >= @options[:max_issues]
+        end
+      else
+        Sync do
+          barrier = Async::Barrier.new
+          semaphore = Async::Semaphore.new(MAXIMUM_CONNECTIONS, parent: barrier)
+          iterate_pages(client, "issues", parent: semaphore, **closed_pr_options) do |page|
+            issues.concat(page)
+            print_in_same_line("Fetching issues... #{issues.length}")
+          end
+        end
       end
       print_empty_line
       Helper.log.info "Received issues: #{issues.count}"
 
       # separate arrays of issues and pull requests:
-      issues.map { |issue| stringify_keys_deep(issue.to_hash) }
-            .partition { |issue_or_pr| issue_or_pr["pull_request"].nil? }
+      issues, prs = issues.partition { |item| item[:pull_request].nil? }
+      remove_converted_issues(issues) if @options[:exclude_converted_issues] && issues.any?
+      [issues, prs].map { |items| items.map { |item| stringify_keys_deep(item.to_hash) } }
     end
 
-    # Fetch all pull requests. We need them to detect :merged_at parameter
-    #
-    # @return [Array <Hash>] all pull requests
-    def fetch_closed_pull_requests
+    # Fetch closed pull requests to obtain their merge metadata.
+    # @param numbers [Array<Integer>, nil] Limit the lookup to these PR numbers.
+    # @return [Array<Hash>] matching pull requests
+    def fetch_closed_pull_requests(numbers = nil)
+      remaining = numbers&.to_set
+      return [] if remaining && remaining.empty?
+
       pull_requests = []
       options = { state: "closed" }
 
-      page_i = 0
-      count_pages = calculate_pages(client, "pull_requests", options)
-
       iterate_pages(client, "pull_requests", **options) do |new_pr|
-        page_i += PER_PAGE_NUMBER
-        log_string = "Fetching merged dates... #{page_i}/#{count_pages * PER_PAGE_NUMBER}"
-        print_in_same_line(log_string)
-        pull_requests.concat(new_pr)
+        pull_requests.concat(remaining ? new_pr.select { |pr| remaining.delete?(pr[:number]) } : new_pr)
+        print_in_same_line("Fetching merged dates... #{pull_requests.length}")
+        break if remaining && remaining.empty?
       end
       print_empty_line
 
@@ -211,7 +198,13 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       fetched_count = 0
       mutex = Mutex.new
       # Add accept option explicitly for disabling the warning of preview API.
-      preview = { accept: Octokit::Preview::PREVIEW_TYPES[:project_card_events] }
+      # octokit 10 removed Octokit::Preview.
+      preview =
+        if defined?(Octokit::Preview::PREVIEW_TYPES)
+          { accept: Octokit::Preview::PREVIEW_TYPES[:project_card_events] }
+        else
+          {}
+        end
 
       barrier = Async::Barrier.new
       semaphore = Async::Semaphore.new(MAXIMUM_CONNECTIONS, parent: barrier)
@@ -295,20 +288,9 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     # @param [String] commit_id the SHA of a commit to fetch
     # @return [Hash]
     def fetch_commit(commit_id)
-      found = commits.find do |commit|
-        commit["sha"] == commit_id
-      end
-      if found
-        stringify_keys_deep(found.to_hash)
-      else
-        client = self.client
-
-        # cache miss; don't add to @commits because unsure of order.
-        check_github_response do
-          commit = client.commit(user_project, commit_id)
-          commit = stringify_keys_deep(commit.to_hash)
-          commit
-        end
+      @commits_by_sha.fetch(commit_id) do
+        found = commits.find { |commit| commit["sha"] == commit_id }
+        @commits_by_sha[commit_id] = found ? stringify_keys_deep(found.to_hash) : lookup_commit(commit_id)
       end
     end
 
@@ -386,6 +368,61 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
 
     private
 
+    # Legacy conversions can appear as ordinary completed issues. GitHub
+    # preserved the original author and creation timestamp on the discussion.
+    def remove_converted_issues(issues)
+      candidates = issues.group_by { |issue| [issue[:user]&.[](:id), issue[:created_at]] }
+      converted = Set.new
+      iterate_pages(client, "get", "repos/#{user_project}/discussions") do |page|
+        page.each do |discussion|
+          author = discussion[:user]&.[](:id)
+          created = discussion[:created_at]
+          next unless author && created
+
+          matches = candidates.fetch([author, created], []).select { |issue| matching_content?(issue, discussion) }
+          converted.add(matches.first[:number]) if matches.one?
+        end
+      end
+      issues.reject! { |issue| converted.include?(issue[:number]) }
+    end
+
+    def matching_content?(issue, discussion)
+      %i[title body].any? { |key| issue[key].present? && issue[key] == discussion[key] }
+    end
+
+    def lookup_commit(commit_id)
+      key = commit_cache_key(commit_id) if @options[:commit_cache] && /\A[0-9a-f]{40}\z/.match?(commit_id)
+      cached = read_cached_commit(key) if key
+      return cached if cached
+
+      commit = check_github_response { client.commit(user_project, commit_id) }
+      data = stringify_keys_deep(commit.to_hash)
+      write_cached_commit(key, data) if key && data["sha"] == commit_id
+      data
+    end
+
+    def commit_cache_key(sha)
+      token = @options[:token].presence || ENV[CHANGELOG_GITHUB_TOKEN]
+      scope = [client.api_endpoint, user_project, token].join("\0")
+      "commit-v1/#{Digest::SHA256.hexdigest(scope)}/#{sha}"
+    end
+
+    def commit_cache
+      @commit_cache ||= ActiveSupport::Cache::FileStore.new(@options[:commit_cache], expires_in: 86_400)
+    end
+
+    def read_cached_commit(key)
+      commit_cache.read(key)
+    rescue SystemCallError, IOError
+      nil
+    end
+
+    def write_cached_commit(key, data)
+      commit_cache.write(key, data)
+    rescue SystemCallError, IOError
+      nil
+    end
+
     # @param [Set] shas
     # @param [Object] sha
     def commits_in_tag(sha, shas = Set.new)
@@ -409,14 +446,22 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
           next
         else
           shas.add(commit[:sha])
-          commit[:parents].each do |p|
-            queue.push(@graph[p[:sha]]) unless shas.include?(p[:sha])
-          end
+          enqueue_parents(commit, queue, shas)
         end
       end
 
       @commits_in_tag_cache[sha] = shas
       shas
+    end
+
+    def enqueue_parents(commit, queue, shas)
+      commit[:parents].each do |parent|
+        next if shas.include?(parent[:sha])
+
+        # --since-commit can leave parents outside the fetched history.
+        parent_commit = @graph[parent[:sha]]
+        queue.push(parent_commit) if parent_commit
+      end
     end
 
     # @param [Object] indata
@@ -451,31 +496,28 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     # @return [void]
     # @param [Hash] options
     def iterate_pages(client, method, *arguments, parent: nil, **options)
+      arguments.unshift(user_project) unless method == "get"
       options = DEFAULT_REQUEST_OPTIONS.merge(options)
 
-      check_github_response { client.send(method, user_project, *arguments, **options) }
+      check_github_response { client.send(method, *arguments, **options) }
       last_response = client.last_response.tap do |response|
         raise(MovedPermanentlyError, response.data[:url]) if response.status == 301
       end
 
       yield(last_response.data)
 
-      if parent.nil?
-        # The snail visits one leaf at a time:
+      if parent && (last = last_response.rels[:last])
+        last_page = Integer(querystring_as_hash(last.href)["page"])
+        tasks = (2..last_page).map do |page|
+          parent.async do
+            check_github_response { client.send(method, *arguments, page: page, **options) }
+          end
+        end
+        tasks.each { |task| yield(task.wait) }
+      else
         until (next_one = last_response.rels[:next]).nil?
           last_response = check_github_response { next_one.get }
           yield(last_response.data)
-        end
-      elsif (last = last_response.rels[:last])
-        # OR we bring out the gatling gun:
-        parameters = querystring_as_hash(last.href)
-        last_page = Integer(parameters["page"])
-
-        (2..last_page).each do |page|
-          parent.async do
-            data = check_github_response { client.send(method, user_project, *arguments, page: page, **options) }
-            yield data
-          end
         end
       end
     end
@@ -485,24 +527,61 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     # @return [Object] returns exactly the same, what you put in the block, but wrap it with begin-rescue block
     # @param [Proc] block
     def check_github_response
-      yield
+      ssl_retries = 0
+      rate_limit_retries = 0
+      begin
+        yield
+      rescue Faraday::SSLError => e
+        raise unless e.message.match?(/unexpected eof while reading/i) && ssl_retries < 2
+
+        ssl_retries += 1
+        delay = 2**(ssl_retries - 1)
+        Helper.log.warn("GitHub connection closed unexpectedly; retrying in #{delay}s")
+        wait_before_retry(delay)
+        retry
+      rescue Octokit::ClientError => e
+        raise unless rate_limited?(e)
+        raise if rate_limit_retries >= MAX_RATE_LIMIT_RETRIES
+
+        delay = rate_limit_delay(e, rate_limit_retries)
+        rate_limit_retries += 1
+        Helper.log.warn("GitHub API rate limit reached; retrying in #{delay}s")
+        wait_before_retry(delay)
+        retry
+      end
     rescue MovedPermanentlyError => e
       fail_with_message(e, "The repository has moved, update your configuration")
-    rescue Octokit::TooManyRequests => e
-      resets_in = client.rate_limit.resets_in
-      Helper.log.error("#{e.class} #{e.message}; sleeping for #{resets_in}s...")
-
-      if (task = Async::Task.current?)
-        task.sleep(resets_in)
-      else
-        sleep(resets_in)
-      end
-
-      retry
     rescue Octokit::Forbidden => e
+      raise if rate_limited?(e)
+
       fail_with_message(e, "Exceeded retry limit")
     rescue Octokit::Unauthorized => e
       fail_with_message(e, "Error: wrong GitHub token")
+    end
+
+    def rate_limited?(error)
+      error.is_a?(Octokit::TooManyRequests) || error.is_a?(Octokit::AbuseDetected) ||
+        (error.instance_of?(Octokit::ClientError) && error.response_status.to_i == 429)
+    end
+
+    def rate_limit_delay(error, retries)
+      headers = (error.response_headers || {}).transform_keys { |name| name.to_s.downcase.tr("_", "-") }
+      retry_after = Integer(headers["retry-after"], exception: false)
+      reset_at = Integer(headers["x-ratelimit-reset"], exception: false)
+
+      waits = []
+      waits << retry_after if retry_after&.positive?
+      waits << [reset_at - Time.now.to_i + 1, 1].max if headers["x-ratelimit-remaining"].to_s == "0" && reset_at
+
+      (waits.max || 60) * (2**retries)
+    end
+
+    def wait_before_retry(delay)
+      if (task = Async::Task.current?)
+        task.sleep(delay)
+      else
+        sleep(delay)
+      end
     end
 
     # Presents the exception, and the aborts with the message.

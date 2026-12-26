@@ -14,12 +14,14 @@ module GitHubChangelogGenerator
                   add_issues_wo_labels add_pr_wo_labels
                   pulls filter_issues_by_milestone author
                   unreleased_only unreleased unreleased_label
-                  compare_link include_labels exclude_labels
+                  compare_link include_labels exclude_labels exclude_converted_issues
                   bug_labels enhancement_labels include_tags_regex
-                  between_tags exclude_tags exclude_tags_regex since_tag max_issues
+                  between_tags exclude_tags exclude_tags_regex since_tag incremental max_issues
                   github_site github_endpoint simple_list
                   future_release release_branch verbose release_url
-                  base configure_sections add_sections http_cache]
+                  base configure_sections add_sections http_cache commit_cache]
+
+    attr_accessor :config_file
 
     OPTIONS.each do |o|
       attr_accessor o.to_sym
@@ -46,8 +48,9 @@ module GitHubChangelogGenerator
       Rake::Task[@name].clear if Rake::Task.task_defined?(@name)
 
       task @name do
-        # mimick parse_options
         options = Parser.default_options
+        options[:config_file] = config_file unless config_file.nil?
+        FileParserChooser.new(options).parse!([]) if options[:config_file]
 
         OPTIONS.each do |o|
           v = instance_variable_get("@#{o}")

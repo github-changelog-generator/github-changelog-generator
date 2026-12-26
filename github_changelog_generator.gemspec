@@ -17,7 +17,7 @@ Gem::Specification.new do |spec|
   spec.homepage = "https://github.com/github-changelog-generator/github-changelog-generator"
   spec.license = "MIT"
 
-  spec.files = Dir["{bin,lib,man,spec}/**/*"] + %w[LICENSE Rakefile README.md]
+  spec.files = Dir["{bin,lib,man,spec}/**/*"] + %w[LICENSE Rakefile README.md images/logo.svg]
 
   spec.executables   = spec.files.grep(%r{^bin/}) { |f| File.basename(f) }
   spec.test_files    = spec.files.grep(%r{^(test|spec|features)/})
@@ -28,7 +28,7 @@ Gem::Specification.new do |spec|
   spec.add_runtime_dependency("async-http-faraday")
   spec.add_runtime_dependency("benchmark")
   spec.add_runtime_dependency("faraday-http-cache")
-  spec.add_runtime_dependency("octokit", ["~> 4.6"])
+  spec.add_runtime_dependency("octokit", [">= 4.6", "< 11"])
   spec.add_runtime_dependency "rainbow", ">= 2.2.1"
   spec.add_runtime_dependency "rake", ">= 10.0"
 end

@@ -7,14 +7,16 @@ module GitHubChangelogGenerator
       since_tag
       due_tag
 
-      all_tags = @fetcher.fetch_all_tags
-      fetch_tags_dates(all_tags) # Creates a Hash @tag_times_hash
-      all_sorted_tags = sort_tags_by_date(all_tags)
-
-      @sorted_tags   = filter_included_tags(all_sorted_tags)
-      @sorted_tags   = filter_excluded_tags(@sorted_tags)
+      included = filter_included_tags(@fetcher.fetch_all_tags)
+      selected = filter_excluded_tags(included)
+      # When a regex isolates one release, hidden tags still determine the
+      # previous comparison point and which PRs have already shipped.
+      isolate_release = single_release_filter?(selected)
+      history = isolate_release ? included : selected
+      fetch_tags_dates(history)
+      @sorted_tags   = sort_tags_by_date(history)
       @filtered_tags = get_filtered_tags(@sorted_tags)
-      @tag_section_mapping = build_tag_section_mapping(@filtered_tags, @filtered_tags)
+      @tag_section_mapping = build_tag_section_mapping(@filtered_tags, isolate_release ? selected : @filtered_tags)
 
       @filtered_tags
     end
@@ -135,13 +137,10 @@ module GitHubChangelogGenerator
     def filter_due_tag(all_tags)
       return all_tags unless (tag = due_tag)
 
-      raise ChangelogGeneratorError, "Error: can't find tag #{tag}, specified with --due-tag option." if all_tags.none? { |t| t["name"] == tag }
+      idx = all_tags.index { |t| t["name"] == tag }
+      raise ChangelogGeneratorError, "Error: can't find tag #{tag}, specified with --due-tag option." unless idx
 
-      if (idx = all_tags.index { |t| t["name"] == tag }) > 0
-        all_tags[(idx + 1)..]
-      else
-        []
-      end
+      all_tags[(idx + 1)..]
     end
 
     # @param [Array] all_tags all tags
@@ -168,6 +167,31 @@ module GitHubChangelogGenerator
     end
 
     private
+
+    # Change only the compare link. Issue date windows must stay disjoint.
+    def comparison_tag(previous, current)
+      return previous unless current && options[:compare_link]
+
+      ancestors = current["shas_in_tag"]
+      return previous unless ancestors
+
+      if ancestors.empty? && current["commit"]
+        # A maintenance tag outside the release branch can still have a
+        # tagged parent in the commit already fetched for its date.
+        commit = @fetcher.fetch_commit(current["commit"]["sha"])
+        ancestors = commit.fetch("parents", []).map { |parent| parent["sha"] }
+      end
+      return previous if ancestors.include?(previous.dig("commit", "sha"))
+
+      index = @filtered_tags.index(current)
+      @filtered_tags.drop(index + 1).find { |tag| ancestors.include?(tag.dig("commit", "sha")) } || previous
+    end
+
+    def single_release_filter?(selected)
+      return false if since_tag || due_tag || options[:unreleased_only] || options[:exclude_tags]
+
+      options[:exclude_tags_regex] && selected.one?
+    end
 
     def apply_exclude_tags(all_tags)
       if options[:exclude_tags].is_a?(Regexp)

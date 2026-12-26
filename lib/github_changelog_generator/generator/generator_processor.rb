@@ -209,29 +209,20 @@ module GitHubChangelogGenerator
       pull_requests
     end
 
-    # This method filter only merged PR and
-    # fetch missing required attributes for pull requests
-    # :merged_at - is a date, when issue PR was merged.
-    # More correct to use merged date, rather than closed date.
+    # Join issue records with merge dates while preserving their original order.
     def filter_merged_pull_requests(pull_requests)
+      return pull_requests if pull_requests.empty?
+
       print "Fetching merged dates...\r" if options[:verbose]
-      closed_pull_requests = @fetcher.fetch_closed_pull_requests
+      closed_by_number = @fetcher.fetch_closed_pull_requests(pull_requests.map { |pr| pr["number"] }).to_h { |pr| [pr["number"], pr] }
 
-      pull_requests.each do |pr|
-        fetched_pr = closed_pull_requests.find do |fpr|
-          fpr["number"] == pr["number"]
+      pull_requests.keep_if do |pr|
+        if (closed = closed_by_number[pr["number"]])
+          pr["merged_at"] = closed["merged_at"]
+          pr["merge_commit_sha"] = closed["merge_commit_sha"]
         end
-        if fetched_pr
-          pr["merged_at"] = fetched_pr["merged_at"]
-          closed_pull_requests.delete(fetched_pr)
-        end
+        !pr["merged_at"].nil?
       end
-
-      pull_requests.reject! do |pr|
-        pr["merged_at"].nil?
-      end
-
-      pull_requests
     end
   end
 end

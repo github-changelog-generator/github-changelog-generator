@@ -1,191 +1,165 @@
-[![Gem Version](https://badge.fury.io/rb/github_changelog_generator.svg)](http://badge.fury.io/rb/github_changelog_generator)
-[![Ruby CI](https://github.com/github-changelog-generator/github-changelog-generator/actions/workflows/test.yml/badge.svg)](https://github.com/github-changelog-generator/github-changelog-generator/actions/workflows/test.yml)
-[![Join the chat at https://gitter.im/github-changelog-generator/chat](https://badges.gitter.im/github-changelog-generator/chat.svg)](https://gitter.im/github-changelog-generator/chat?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
+<p align="center">
+  <img src="images/logo.svg" width="104" height="104" alt="Git branch forming a changelog">
+</p>
 
-# github-changelog-generator ![GitHub Logo](../master/images/logo.jpg)
+<h1 align="center">GitHub Changelog Generator</h1>
 
-<!--
-To update TOC, please run:
-> doctoc ./README.md --github
- -->
-<!-- START doctoc generated TOC please keep comment here to allow auto update -->
-<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
+<p align="center">
+  Generate a Markdown changelog from Git tags, merged pull requests and closed issues.
+</p>
 
-  - [Changelog generation has never been so easy](#changelog-generation-has-never-been-so-easy)
-  - [*What’s the point of a changelog?*](#whats-the-point-of-a-changelog)
-  - [*Why should I care?*](#why-should-i-care)
-- [Installation](#installation)
-- [Usage](#usage)
-  - [Running with CLI:](#running-with-cli)
-  - [Running with Docker](#running-with-docker)
-- [Output example](#output-example)
-  - [Params](#params)
-  - [Params File](#params-file)
-  - [GitHub token](#github-token)
-- [Migrating from a manual changelog](#migrating-from-a-manual-changelog)
-  - [Rake task](#rake-task)
-- [Features and advantages of this project](#features-and-advantages-of-this-project)
-  - [Using the summary section feature](#using-the-summary-section-feature)
-  - [Alternatives](#alternatives)
-  - [Projects using this library](#projects-using-this-library)
-- [Practical Use Cases](#practical-use-cases)
-  - [Creating GitHub Release Notes](#creating-github-release-notes)
-- [Am I missing some essential feature?](#am-i-missing-some-essential-feature)
-- [FAQ](#faq)
-- [Contributing](#contributing)
-- [Contact us](#contact-us)
-- [License](#license)
+<p align="center">
+  <a href="https://rubygems.org/gems/github_changelog_generator"><img alt="RubyGems version" src="https://img.shields.io/gem/v/github_changelog_generator"></a>
+  <a href="https://github.com/github-changelog-generator/github-changelog-generator/actions/workflows/test.yml"><img alt="Ruby CI" src="https://github.com/github-changelog-generator/github-changelog-generator/actions/workflows/test.yml/badge.svg"></a>
+</p>
 
-<!-- END doctoc generated TOC please keep comment here to allow auto update -->
+[Quick start](#quick-start) · [Release notes](#release-notes) · [GitHub Actions](#github-actions) · [Configuration](#configuration) · [Large repositories](#large-repositories) · [Troubleshooting](#troubleshooting)
 
+Each release links to its tag and comparison view. Labels group changes into sections,
+milestones assign issues to releases, and pull requests credit their authors.
+See [this project's changelog](CHANGELOG.md) for a complete example.
 
-### Changelog generation has never been so easy
+## Quick start
 
-**Fully automated changelog generation** - This gem generates a changelog file based on **tags**, **issues** and merged **pull requests** (and splits them into separate lists according to labels) from :octocat: GitHub.
+Install [Ruby](https://www.ruby-lang.org/en/documentation/installation/) 3.0 or later
+and the [GitHub CLI](https://cli.github.com/). Run these commands in a clone of
+your repository with a GitHub remote. Skip `gh auth login` if already signed in.
 
-Since you don't have to fill your `CHANGELOG.md` manually now: just run the script, relax and take a cup of :coffee: before your next release! :tada:
-
-### *What’s the point of a changelog?*
-
-To make it easier for users and contributors to see precisely what notable changes have been made between each release (or version) of the project.
-
-### *Why should I care?*
-
-Because software tools are for _people_. "Changelogs make it easier for users and
-contributors to see precisely what notable changes have been made between each
-release (or version) of the project."
-
-:arrow_right: *[https://keepachangelog.com](https://keepachangelog.com)*
-
-## Installation
-
-GitHub Changelog Generator is a [Ruby](https://www.ruby-lang.org/)
-program, distributed as a RubyGem. The Ruby language homepage has an [Installation page](https://www.ruby-lang.org/en/documentation/installation/).
-
-Install the gem like:
-
-    $ gem install github_changelog_generator
-
-Depending on your system, you _may_ need to run the shell as an Administrator (Windows),
-or use `sudo gem install github_changelog_generator` (Linux).
-
-
-## Usage
-
-
-### Running with CLI:
-
-	   github_changelog_generator -u github_project_namespace -p github_project
-
-(where the project namespace is _likely_ your username if it's a project you own, but it could also be the namespace of the project)
-
-
-### Running with Docker
-
-Using [Docker](https://www.docker.com/products/docker-desktop) is an alternative to installing Ruby and the gem.
-
-Example invocation:
-
-    $ docker run -it --rm -v "$(pwd)":/usr/local/src/your-app githubchangeloggenerator/github-changelog-generator
-
-
-
-- For GitHub Enterprise repos, specify *both* `--github-site` and `--github-api` options:
-
-       $ github_changelog_generator --github-site="https://github.yoursite.com" \
-                                  --github-api="https://github.yoursite.com/api/v3/"
-
-
-This generates a `CHANGELOG.md`, with pretty Markdown formatting.
-
-
-## Output example
-
-- Look at **[CHANGELOG.md](https://github.com/github-changelog-generator/github-changelog-generator/blob/master/CHANGELOG.md)** for this project
-- [ActionSheetPicker-3.0/CHANGELOG.md](https://github.com/skywinder/ActionSheetPicker-3.0/blob/develop/CHANGELOG.md) was generated by command:
-
-      $ github_changelog_generator -u github-changelog-generator -p ActionSheetPicker-3.0
-
-- In general, it looks like this:
-
-> ## [1.2.5](https://github.com/github-changelog-generator/github-changelog-generator/tree/1.2.5) (2015-01-15)
->
-> [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/1.2.4...1.2.5)
->
-> **Implemented enhancements:**
->
-> - Use milestone to specify in which version bug was fixed [\#22](https://github.com/github-changelog-generator/github-changelog-generator/issues/22)
->
-> **Fixed bugs:**
->
-> - Error when trying to generate log for repo without tags [\#32](https://github.com/github-changelog-generator/github-changelog-generator/issues/32)
->
-> **Merged pull requests:**
->
-> - PrettyPrint class is included using lowercase 'pp' [\#43](https://github.com/github-changelog-generator/github-changelog-generator/pull/43) ([schwing](https://github.com/schwing))
->
-> - support enterprise github via command line options [\#42](https://github.com/github-changelog-generator/github-changelog-generator/pull/42) ([glenlovett](https://github.com/glenlovett))
-
-### Params
-
-Print help for all command-line options to learn more details:
-
-    $ github_changelog_generator --help
-
-For more details about params, read the Wiki page: [**Advanced changelog generation examples**](https://github.com/github-changelog-generator/github-changelog-generator/wiki/Advanced-change-log-generation-examples)
-
-### Params File
-
-In your project root, you can put a params file named `.github_changelog_generator` to override default params:
-
-Example:
-
+```sh
+gem install github_changelog_generator
+gh auth login
+export CHANGELOG_GITHUB_TOKEN="$(gh auth token)"
+github_changelog_generator --output CHANGELOG.preview.md
 ```
-unreleased=false
-future-release=5.0.0
-since-tag=1.0.0
+
+Review the preview before running `github_changelog_generator` without `--output`.
+The default command writes **CHANGELOG.md** and replaces any existing content.
+To preserve handwritten entries, see [Migrating from a manual changelog](#migrating-from-a-manual-changelog).
+
+You can also specify the owner and repository explicitly.
+
+```sh
+github_changelog_generator -u OWNER -p REPO --output changes.md
 ```
 
 ### GitHub token
 
-GitHub only allows **50 unauthenticated requests per hour**.
+Without the GitHub CLI, supply a [personal access token](https://github.com/settings/tokens)
+through the `CHANGELOG_GITHUB_TOKEN` environment variable. Give it read access to
+the repository's contents, issues and pull requests. Keep tokens out of commands,
+configuration files and version control.
 
-Therefore, it's recommended to run this script with authentication by using a **token**.
+GitHub.com [limits unauthenticated REST requests](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+to 60 per hour per IP address. Even a public repository can require multiple pages of results.
 
-Here's how:
+## Release notes
 
-- [Generate a token here](https://github.com/settings/tokens/new?description=GitHub%20Changelog%20Generator%20token) - you only need "repo" scope for private repositories
-- Either:
-    - Run the script with `--token <your-40-digit-token>`; **OR**
-    - Set the `CHANGELOG_GITHUB_TOKEN` environment variable to your 40 digit token
+Suppose the latest tag is `v1.0.0` and you're preparing `v1.1.0`. Before creating
+the new tag, use `--future-release` to name the unreleased section.
 
-You can set an environment variable by running the following command at the prompt, or by adding it to your shell profile (e.g., `.env`, `~/.bash_profile`, `~/.zshrc`, etc):
-
-    export CHANGELOG_GITHUB_TOKEN="«your-40-digit-github-token»"
-
-So, if you get a message like this:
-
-``` markdown
-API rate limit exceeded for github_username.
-See: https://developer.github.com/v3/#rate-limiting
+```sh
+github_changelog_generator --since-tag v1.0.0 --future-release v1.1.0 --output notes.md
 ```
 
-It's time to create this token! (Or, wait an hour for GitHub to reset your unauthenticated request limit.)
+Review `notes.md`. Once you've pushed the new tag, publish the reviewed notes
+with [GitHub CLI](https://cli.github.com/manual/gh_release_create).
 
-## Migrating from a manual changelog
+```sh
+gh release create v1.1.0 --verify-tag --title v1.1.0 --notes-file notes.md
+```
 
-Knowing how dedicated you are to your project, you probably haven't been waiting for `github-changelog-generator` to keep a changelog.
-But you probably don't want your project's open issues and PRs for all past features listed in your historic changelog, either.
+For a changelog of all published releases, use `--no-unreleased`.
+Use `--unreleased-only` for a preview of changes since the latest tag.
 
-That's where `--base <your-manual-changelog.md>` comes in handy!
-This option lets append your old manual changelog to the end of the generated entries.
+## GitHub Actions
 
-If you have a `HISTORY.md` file in your project, it will automatically be picked as the static historical changelog and appended.
+Add these permissions to a job that checks out your repository and sets up Ruby.
+The generation step only needs read access.
+
+```yaml
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+```
+
+Append this step to the job's `steps` list. It writes a preview in the runner's
+workspace for a later step to review or upload as an artifact.
+
+```yaml
+- name: Generate changelog
+  env:
+    CHANGELOG_GITHUB_TOKEN: ${{ github.token }}
+  run: |
+    gem install github_changelog_generator --version 1.23.0 --no-document
+    github_changelog_generator --output CHANGELOG.preview.md
+```
+
+## Configuration
+
+Run `github_changelog_generator --help` for all options. Put project defaults in
+`.github_changelog_generator` in the working directory. Command-line options take precedence.
+
+```ini
+unreleased=false
+issue-line-body=true
+exclude-labels=duplicate,question,invalid,wontfix,internal
+```
+
+This example lists published releases only, includes the first line of each
+description and sets the list of labels to exclude.
+
+To use a Markdown file as a multiline header, pass its contents as one
+quoted argument in a POSIX shell. Include the title in the file.
+
+```sh
+github_changelog_generator --header-label "$(cat HEADER.md)" --output preview.md
+```
+
+### Labels and milestones
+
+- Use `bug` and `enhancement` to group fixes and improvements.
+- Assign an issue to a milestone named exactly like a tag to place it in that release.
+- To include a release summary, create an issue with the summary in its body,
+  label it `release-summary`, assign the matching milestone and close it.
+
+Add a maintenance section with this line in `.github_changelog_generator`.
+
+```ini
+add-sections={"maintenance":{"prefix":"**Project maintenance**","labels":["maintenance"]}}
+```
+
+Use `configure-sections` to replace the section definitions. See the
+[advanced examples](https://github.com/github-changelog-generator/github-changelog-generator/wiki/Advanced-change-log-generation-examples)
+for more ways to customize the output.
+
+### GitHub Enterprise Server
+
+Use a token for the same host and set both the web and API URLs.
+
+```sh
+github_changelog_generator -u OWNER -p REPO \
+  --github-site https://github.example.com \
+  --github-api https://github.example.com/api/v3/
+```
+
+### Docker
+
+To run the gem in a temporary Ruby container, export `CHANGELOG_GITHUB_TOKEN`
+first and replace `OWNER` and `REPO`. Only the generated Markdown is redirected
+to the host.
+
+```sh
+docker run --rm -e CHANGELOG_GITHUB_TOKEN ruby:3.3 \
+  sh -ec '
+    gem install github_changelog_generator --no-document >&2
+    github_changelog_generator -u OWNER -p REPO --output /tmp/changes.md >&2
+    cat /tmp/changes.md
+  ' \
+  > CHANGELOG.preview.md
+```
 
 ### Rake task
-
-You love `rake`? We do, too! So, we've made it even easier for you:
-we've provided a `rake` task library for your changelog generation.
 
 Configure the task in your `Rakefile`:
 
@@ -200,169 +174,79 @@ GitHubChangelogGenerator::RakeTask.new :changelog do |config|
 end
 ```
 
-All command-line options can be passed to the `rake` task as `config`
-parameters. And since you're naming the `rake` task yourself, you can create
-as many as you want.
+The task reads `.github_changelog_generator` from the working directory.
+Settings in the Rakefile take precedence, including explicit `false` values.
+Set `config.config_file = "release.conf"` to select another file or
+`config.config_file = false` to skip file loading.
 
-You can look for params names from the [parser source code (#setup_parser)](https://github.com/github-changelog-generator/github-changelog-generator/blob/master/lib/github_changelog_generator/parser.rb). For example, to translate the bugs label to Portuguese, instead of setting `config.bugs_label`, you have to set `config.bug_prefix`, and so on.
+## Migrating from a manual changelog
 
-## Features and advantages of this project
+Save the existing entries as a UTF-8 file named `HISTORY.md`. The generator automatically appends
+that file after the new entries. Use `--base` to select a different file.
+For example, if the last handwritten release was `v1.0.0`, run
 
-- Generate canonical, neat changelog file, with default sections that follow [basic changelog guidelines](http://keepachangelog.com) :gem:
-- Optionally generate **Unreleased** changes (closed issues that have not released yet) :dizzy:
-- **GitHub Enterprise support** via command line options! :factory:
-- Flexible format **customization**:
-    - **Customize** issues that **should be added** to changelog :eight_spoked_asterisk:
-    - **Custom date formats** supported (but keep [ISO 8601](http://xkcd.com/1179/) in mind!) :date:
-    - Manually specify the version that fixed an issue (for cases when the issue's Closed date doesn't match) by giving the issue's `milestone` the same name as the tag of version :pushpin:
-    - Automatically **exclude specific issues** that are irrelevant to your changelog (by default, any issue labeled `question`, `duplicate`, `invalid`, or `wontfix`) :scissors:
-- **Distinguish** issues **by labels**. :mag_right:
-    - Merged pull requests (all merged pull-requests) :twisted_rightwards_arrows:
-    - Bug fixes (issues labeled `bug`) :beetle:
-    - Enhancements (issues labeled `enhancement`) :star2:
-    - Issues (closed issues with no labels) :non-potable_water:
-    - Plus any additional custom label-to-section mappings you want :gear:
-
-- Manually include or exclude issues by labels :wrench:
-- Customize lots more! Tweak the changelog to fit your preferences :tophat:
-(*See `github_changelog_generator --help`  for details)*
-
-### Using the summary section feature
-
-For each version, you can add a _release summary_ with text, images, gif animations,
-etc, and show new features and notes clearly to the user. This is done using GitHub metadata.
-
-**Example**: adding the release summary for v1.0.0:
-
-1. Create a new GitHub Issue
-2. In the Issue's _Description_ field, add your release summary content
-```
-![image](https://user-images.githubusercontent.com/12690315/45935880-006a8200-bfeb-11e8-958e-ff742ae66b96.png)
-
-Hello, World! :tada:
-```
-3. Set the Issue Label `release-summary` and add it to the GitHub Milestone `v1.0.0`
-4. Close the Issue and execute `github-changelog-generator`
-5. The result looks like this:
-> ## [v1.0.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/1.0.0) (2014-11-07)
-> [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/0.1.0...1.0.0)
->
-> ![image](https://user-images.githubusercontent.com/12690315/45935880-006a8200-bfeb-11e8-958e-ff742ae66b96.png)
->
-> Hello, World! :tada:
->
-> **Implemented enhancements:**
-> - Add some features
-
-### Alternatives
-
-Here is a [wikipage list of alternatives](https://github.com/github-changelog-generator/github-changelog-generator/wiki/Alternatives) that I found. But none satisfied my requirements.
-
-*If you know other projects, feel free to edit this Wiki page!*
-
-
-### Projects using this library
-
-Here's a [wikipage list of projects](https://github.com/github-changelog-generator/github-changelog-generator/wiki/Projects-using-GitHub-Changelog-Generator).
-
-If you've used this project in a live app, please let me know! Nothing makes me happier than seeing someone else take my work and go wild with it.
-
-*If you are using `github_changelog_generator` to generate your project's changelog, or know of other projects using it, please [add it to this list](https://github.com/github-changelog-generator/github-changelog-generator/wiki/Projects-using-GitHub-Changelog-Generator).*
-
-## Practical Use Cases
-
-### Creating GitHub Release Notes
-
-`github_changelog_generator` can be used in combination with the [github cli](https://cli.github.com/) to create release notes.  Use the `--since-tag` and `--output` options of `github_changelog_generator` to create a changelog for the current release and store the results in a file.  In the
-example below, version `2.0.0` is the current release and version `1.0.0` is the previous release.
-
-```
-mkdir -p build
-github_changelog_generator \
-  --since-tag 1.0.0 \
-  --output build/changelog.md
+```sh
+github_changelog_generator --since-tag v1.0.0 --base HISTORY.md --output CHANGELOG.preview.md
 ```
 
-Then use the [release create](https://cli.github.com/manual/gh_release_create) feature of the github cli to create a new github release
+## Large repositories
 
-```
-gh release create 2.0.0 \
-  --notes-file build/changelog.md \
-  --title 2.0.0
-```
+### Incremental generation
 
-## Am I missing some essential feature?
+To generate only the entries after a release and reduce GitHub API requests, run
 
-- **Nothing is impossible!**
-
-- Open an [issue](https://github.com/github-changelog-generator/github-changelog-generator/issues/new/choose) and let's make the generator better together!
-
-- *Bug reports, feature requests, patches, and well-wishes are always welcome.* :heavy_exclamation_mark:
-
-## FAQ
-
-- ***I already use GitHub Releases. Why do I need this?***
-
-GitHub Releases is a very good thing. And it's very good practice to maintain it. (Not a lot of people are using it yet!) :congratulations:
-
-*BTW: I would like to support GitHub Releases in [next releases](https://github.com/github-changelog-generator/github-changelog-generator/issues/56) ;)*
-
-I'm not trying to compare the quality of handwritten and auto-generated logs. That said....
-
-An auto-generated changelog really helps, even if you manually fill in the release notes!
-
-- **I want to define my own label-to-section mapping, how can I do it?**
-
-This is possible using either the ``add-sections`` or ``configure-sections``
-entry in ``.github_changelog_generator``. For example, to add a single new
-entry called "Maintenance" that will catch PRs tagged with your ``maintenance``
-label, you can add to ``.github_changelog_generator`` the line:
-```
-add-sections= {"maintenance":{"prefix":"**Project maintenance**","labels":["maintenance"]}}
-```
-A similar approach can be used via ``configure-sections`` to set all section
-properties (including adding new ones!).
-
-- ***My Ruby version is very old, can I use this?***
-
-When your Ruby is old, and you don't want to upgrade, and you want to
-control which libraries you use, you can use Bundler.
-
-In a Gemfile, perhaps in a non-deployed `:development` group, add this
-gem:
-
-```ruby
-group :development do
-  gem 'github_changelog_generator', require: false
-end
+```sh
+github_changelog_generator --since-tag v1.19.1 --incremental --output changes.md
 ```
 
-Then you can keep back dependencies like rack, which currently is only
-compatible with Ruby >= 2.2.2. So, use an older version for your app by
-adding a line like this to the Gemfile:
+To keep older entries, use `--base HISTORY.md` with the latest published release
+at the top. The generator can infer the starting tag from that heading.
+Without a starting tag, it fetches the usual event history.
 
-```
-gem 'rack', '~> 1.6'
-```
+`--incremental` skips event lookups for issues last updated before the tag.
+For pull requests, it also checks that the tag contains the merge commit.
+Items assigned to a milestone in the selected range are retained when milestone
+filtering is enabled. The generator still loads tags, commits and closed item lists.
 
-This way, you can keep on using github_changelog_generator, even if you
-can't get the latest version of Ruby installed.
+The optimization assumes that closing commits are dated no later than the
+issue's last update. Use the default `--no-incremental` for repositories with
+future-dated closing commits.
 
-- ***Windows: 1.14.x wants to create a file on an invalid path. Why?***
+### Commit cache
 
-Windows: [v1.14.0 introduced a bug where it attempts to create /tmp/github_changelog-logger.log... which isn't a valid path on Windows and thus fails](https://github.com/github-changelog-generator/github-changelog-generator/issues/458)
+Pass `--commit-cache .changelog-commits` to reuse individual full-SHA commit
+lookups between runs. The cache keeps responses for up to 24 hours and scopes
+them to the API endpoint, repository and credentials. Use a private directory
+for cache data from private repositories. Commit lists are refreshed because
+branch history can change. The commit cache can be used with or without HTTP caching.
 
-Workaround: Create a `C:\tmp`.
+## Troubleshooting
+
+### Why does listing tags return HTTP 404?
+
+If you see `Cannot list tags for owner/project (HTTP 404)`, check the repository
+name and owner. For a private repository, verify that the token's account can
+open the repository and that the token grants access to its contents.
+
+### Issues converted to discussions
+
+**Available since v1.23.0.**
+
+Use `--exclude-converted-issues` to check closed issues against the repository's
+Discussions. Some older conversions appear as completed issues in the GitHub API.
+The filter is off by default. When enabled, it skips an issue only if it is
+the sole match for a discussion by author ID, creation timestamp and either
+an identical title or an identical nonempty body. This is a heuristic. Editing
+both fields can prevent a match. The option requires read access to Discussions
+and adds one request per page of discussions.
 
 ## Contributing
 
-Would you like to contribute to this project? [CONTRIBUTING.md] has all the details on how to do that.
-
-[CONTRIBUTING.md]: CONTRIBUTING.md
-
-## Contact us
-[Join the chat at gitter : github-changelog-generator](https://gitter.im/github-changelog-generator/chat?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge)
+See the [contribution guide](CONTRIBUTING.md) to run tests or submit a change.
+[Report a bug or request a feature](https://github.com/github-changelog-generator/github-changelog-generator/issues/new/choose)
+with the gem version, a redacted command and the expected output.
+For vulnerabilities, follow the [security policy](SECURITY.md).
 
 ## License
 
-GitHub Changelog Generator is released under the [MIT License](http://www.opensource.org/licenses/MIT).
+[MIT](LICENSE)

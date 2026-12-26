@@ -24,8 +24,79 @@ RSpec.describe GitHubChangelogGenerator::Generator do
     CREDIT
   end
 
+  context "with no unreleased issues or pull requests" do
+    let(:options) { GitHubChangelogGenerator::Parser.default_options }
+    let(:generator) { described_class.new(options) }
+
+    before do
+      options[:user] = "org"
+      options[:project] = "repo"
+      options[:base] = ""
+      generator.tag_section_mapping = {}
+      allow(generator).to receive(:fetch_and_filter_tags)
+      allow(generator).to receive(:fetch_issues_and_pr)
+      generator.filtered_tags = [{ "name" => "v1" }]
+      generator.sorted_tags = generator.filtered_tags
+      allow(generator).to receive(:filter_issues_for_tags).and_return([[], []])
+    end
+
+    it "keeps an explicitly named release and its comparison link" do
+      options[:future_release] = "v2"
+      entry = generator.compound_changelog
+      expect(entry).to include("## [v2](https://github.com/org/repo/tree/v2)",
+                               "[Full Changelog](https://github.com/org/repo/compare/v1...v2)")
+    end
+
+    it "omits an empty Unreleased section by default" do
+      expect(generator.compound_changelog).not_to include("## [")
+    end
+
+    it "respects --no-unreleased" do
+      options[:future_release] = "v2"
+      options[:unreleased] = false
+      expect(generator.compound_changelog).not_to include("## [")
+    end
+
+    it "omits the comparison if there is no earlier commit" do
+      options[:future_release] = "v1"
+      generator.filtered_tags = generator.sorted_tags = []
+      allow_any_instance_of(GitHubChangelogGenerator::OctoFetcher).to receive(:oldest_commit).and_return(nil)
+
+      entry = generator.compound_changelog
+      expect(entry).to include("## [v1]")
+      expect(entry).not_to include("Full Changelog")
+    end
+  end
+
+  context "when the header is empty" do
+    let(:header) { "" }
+
+    it "preserves Markdown line breaks while removing the previous credit" do
+      log = +"#{content}\n\n#{footer}"
+
+      expect(generator.send(:remove_old_fixed_string, log)).to eq content
+    end
+
+    it "does not prepend blank lines" do
+      expect(generator.send(:insert_fixed_string, content.dup)).to eq "#{content}\n\n#{footer}"
+    end
+  end
+
   context "when the given base file has previously appended template messages" do
     describe "#remove_old_fixed_string" do
+      it "removes a credit at end of file without a final newline" do
+        log = +"#{content}\n\n#{footer.chomp}"
+
+        expect(generator.send(:remove_old_fixed_string, log)).to eq content
+      end
+
+      it "removes a CRLF header and credit without rewriting the release body" do
+        body = content.gsub("\n", "\r\n")
+        log = +"#{header}\r\n\r\n#{body}\r\n\r\n#{footer.chomp}\r\n"
+
+        expect(generator.send(:remove_old_fixed_string, log)).to eq body
+      end
+
       it "removes old template headers and footers" do
         log = +"#{header}\n\n#{header}\n#{header}#{content}\n\n#{footer}\n#{footer}#{footer}"
 
@@ -80,7 +151,6 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         expect(prs_left).to be_empty
         expect(prs.first["first_occurring_tag"]).to eq "older1.0"
 
-        expect(fake_fetcher).to have_received(:fetch_tag_shas)
         expect(fake_fetcher).not_to have_received(:fetch_comments_async)
       end
     end
@@ -95,7 +165,6 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         expect(prs_left).to be_empty
         expect(prs.first["first_occurring_tag"]).to be_nil
 
-        expect(fake_fetcher).to have_received(:fetch_tag_shas)
         expect(fake_fetcher).not_to have_received(:fetch_comments_async)
       end
     end
@@ -110,7 +179,6 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         expect(prs_left).to be_empty
         expect(prs.first["first_occurring_tag"]).to eq "v1.0"
 
-        expect(fake_fetcher).to have_received(:fetch_tag_shas)
         expect(fake_fetcher).to have_received(:fetch_comments_async)
       end
     end
@@ -136,7 +204,6 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         expect(prs_left).to be_empty
         expect(prs.first["first_occurring_tag"]).to be_nil
 
-        expect(fake_fetcher).to have_received(:fetch_tag_shas)
         expect(fake_fetcher).to have_received(:fetch_comments_async)
       end
     end
@@ -151,7 +218,6 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         expect(prs_left).to eq prs
         expect(prs.first["first_occurring_tag"]).to be_nil
 
-        expect(fake_fetcher).to have_received(:fetch_tag_shas)
         expect(fake_fetcher).to have_received(:fetch_comments_async)
       end
     end
@@ -168,7 +234,6 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         expect(prs_left).to be_empty
         expect(prs.first["first_occurring_tag"]).to eq "v1.0"
 
-        expect(fake_fetcher).to have_received(:fetch_tag_shas)
         expect(fake_fetcher).to have_received(:fetch_comments_async)
       end
     end
@@ -185,7 +250,6 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         expect(prs_left).to be_empty
         expect(prs.first["first_occurring_tag"]).to be_nil
 
-        expect(fake_fetcher).to have_received(:fetch_tag_shas)
         expect(fake_fetcher).to have_received(:fetch_comments_async)
       end
     end
