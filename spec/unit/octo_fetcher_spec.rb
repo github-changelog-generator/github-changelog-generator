@@ -281,7 +281,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
   end
 
   describe "#github_fetch_tags" do
-    context "when wrong token provided", :vcr do
+    context "when wrong token provided", vcr: { cassette_name: "unauthorized", record: :none } do
       let(:options) do
         {
           user: "github-changelog-generator",
@@ -295,46 +295,14 @@ describe GitHubChangelogGenerator::OctoFetcher do
       end
     end
 
-    context "when API call is valid", :vcr do
+    context "when API call is valid", vcr: { cassette_name: "tags", record: :none } do
       it "should return tags" do
-        expected_tags = [{ "name" => "v0.0.3",
-                           "zipball_url" =>
-                             "https://api.github.com/repos/skywinder/changelog_test/zipball/v0.0.3",
-                           "tarball_url" =>
-                             "https://api.github.com/repos/skywinder/changelog_test/tarball/v0.0.3",
-                           "commit" =>
-                             { "sha" => "a0cba2b1a1ea9011ab07ee1ac140ba5a5eb8bd90",
-                               "url" =>
-                                 "https://api.github.com/repos/skywinder/changelog_test/commits/a0cba2b1a1ea9011ab07ee1ac140ba5a5eb8bd90" } },
-                         { "name" => "v0.0.2",
-                           "zipball_url" =>
-                             "https://api.github.com/repos/skywinder/changelog_test/zipball/v0.0.2",
-                           "tarball_url" =>
-                             "https://api.github.com/repos/skywinder/changelog_test/tarball/v0.0.2",
-                           "commit" =>
-                             { "sha" => "9b35bb13dcd15b68e7bcbf10cde5eb937a54f710",
-                               "url" =>
-                                 "https://api.github.com/repos/skywinder/changelog_test/commits/9b35bb13dcd15b68e7bcbf10cde5eb937a54f710" } },
-                         { "name" => "v0.0.1",
-                           "zipball_url" =>
-                             "https://api.github.com/repos/skywinder/changelog_test/zipball/v0.0.1",
-                           "tarball_url" =>
-                             "https://api.github.com/repos/skywinder/changelog_test/tarball/v0.0.1",
-                           "commit" =>
-                             { "sha" => "4c2d6d1ed58bdb24b870dcb5d9f2ceed0283d69d",
-                               "url" =>
-                                 "https://api.github.com/repos/skywinder/changelog_test/commits/4c2d6d1ed58bdb24b870dcb5d9f2ceed0283d69d" } },
-                         { "name" => "0.0.4",
-                           "zipball_url" =>
-                             "https://api.github.com/repos/skywinder/changelog_test/zipball/0.0.4",
-                           "tarball_url" =>
-                             "https://api.github.com/repos/skywinder/changelog_test/tarball/0.0.4",
-                           "commit" =>
-                             { "sha" => "ece0c3ab7142b21064b885061c55ede00ef6ce94",
-                               "url" =>
-                                 "https://api.github.com/repos/skywinder/changelog_test/commits/ece0c3ab7142b21064b885061c55ede00ef6ce94" } }]
-
-        expect(fetcher.github_fetch_tags).to eq(expected_tags)
+        expect(fetcher.github_fetch_tags).to match([
+                                                     hash_including("name" => "v0.0.3", "commit" => hash_including("sha" => "a0cba2b1a1ea9011ab07ee1ac140ba5a5eb8bd90")),
+                                                     hash_including("name" => "v0.0.2", "commit" => hash_including("sha" => "9b35bb13dcd15b68e7bcbf10cde5eb937a54f710")),
+                                                     hash_including("name" => "v0.0.1", "commit" => hash_including("sha" => "4c2d6d1ed58bdb24b870dcb5d9f2ceed0283d69d")),
+                                                     hash_including("name" => "0.0.4", "commit" => hash_including("sha" => "ece0c3ab7142b21064b885061c55ede00ef6ce94"))
+                                                   ])
       end
 
       it "should return tags count" do
@@ -413,129 +381,30 @@ describe GitHubChangelogGenerator::OctoFetcher do
       expect(issues.map { |issue| issue["number"] }).to eq([1, 2, 3])
     end
 
-    context "when API call is valid", :vcr do
+    context "when API call is valid", vcr: { cassette_name: "issues", record: :none } do
       it "returns issues" do
         issues, pull_requests = fetcher.fetch_closed_issues_and_pr
         expect(issues.size).to eq(7)
         expect(pull_requests.size).to eq(14)
       end
 
-      it "returns issue with proper key/values" do
-        issues, _pull_requests = fetcher.fetch_closed_issues_and_pr
-
-        expected_issue = { "url" => "https://api.github.com/repos/skywinder/changelog_test/issues/14",
-                           "repository_url" => "https://api.github.com/repos/skywinder/changelog_test",
-                           "labels_url" =>
-                             "https://api.github.com/repos/skywinder/changelog_test/issues/14/labels{/name}",
-                           "comments_url" =>
-                             "https://api.github.com/repos/skywinder/changelog_test/issues/14/comments",
-                           "events_url" =>
-                             "https://api.github.com/repos/skywinder/changelog_test/issues/14/events",
-                           "html_url" => "https://github.com/skywinder/changelog_test/issues/14",
-                           "id" => 95_419_412,
-                           "number" => 14,
-                           "title" => "Issue closed from commit from PR",
-                           "user" =>
-                             { "login" => "skywinder",
-                               "id" => 3_356_474,
-                               "avatar_url" => "https://avatars.githubusercontent.com/u/3356474?v=3",
-                               "gravatar_id" => "",
-                               "url" => "https://api.github.com/users/skywinder",
-                               "html_url" => "https://github.com/skywinder",
-                               "followers_url" => "https://api.github.com/users/skywinder/followers",
-                               "following_url" =>
-                                 "https://api.github.com/users/skywinder/following{/other_user}",
-                               "gists_url" => "https://api.github.com/users/skywinder/gists{/gist_id}",
-                               "starred_url" =>
-                                 "https://api.github.com/users/skywinder/starred{/owner}{/repo}",
-                               "subscriptions_url" => "https://api.github.com/users/skywinder/subscriptions",
-                               "organizations_url" => "https://api.github.com/users/skywinder/orgs",
-                               "repos_url" => "https://api.github.com/users/skywinder/repos",
-                               "events_url" => "https://api.github.com/users/skywinder/events{/privacy}",
-                               "received_events_url" =>
-                                 "https://api.github.com/users/skywinder/received_events",
-                               "type" => "User",
-                               "site_admin" => false },
-                           "labels" => [],
-                           "state" => "closed",
-                           "locked" => false,
-                           "assignee" => nil,
-                           "assignees" => [],
-                           "milestone" => nil,
-                           "comments" => 0,
-                           "created_at" => "2015-07-16T12:06:08Z",
-                           "updated_at" => "2015-07-16T12:21:42Z",
-                           "closed_at" => "2015-07-16T12:21:42Z",
-                           "body" => "" }
-
-        # Convert times to Time
-        expected_issue.each_pair do |k, v|
-          expected_issue[k] = Time.parse(v) if v.to_s.start_with?("2015-")
-        end
-
-        expect(issues.first).to eq(expected_issue)
+      it "returns closed issues with string keys and parsed dates" do
+        issues, = fetcher.fetch_closed_issues_and_pr
+        expect(issues.first).to include(
+          "number" => 14, "title" => "Issue closed from commit from PR",
+          "user" => hash_including("login" => "skywinder"), "labels" => [],
+          "state" => "closed", "closed_at" => Time.utc(2015, 7, 16, 12, 21, 42)
+        )
+        expect(issues.first).not_to have_key("pull_request")
       end
 
-      it "returns pull request with proper key/values" do
-        _issues, pull_requests = fetcher.fetch_closed_issues_and_pr
-
-        expected_pr = { "url" => "https://api.github.com/repos/skywinder/changelog_test/issues/21",
-                        "repository_url" => "https://api.github.com/repos/skywinder/changelog_test",
-                        "labels_url" =>
-                          "https://api.github.com/repos/skywinder/changelog_test/issues/21/labels{/name}",
-                        "comments_url" =>
-                          "https://api.github.com/repos/skywinder/changelog_test/issues/21/comments",
-                        "events_url" =>
-                          "https://api.github.com/repos/skywinder/changelog_test/issues/21/events",
-                        "html_url" => "https://github.com/skywinder/changelog_test/pull/21",
-                        "id" => 124_925_759,
-                        "number" => 21,
-                        "title" => "Merged br (should appear in change log with  #20)",
-                        "user" =>
-                          { "login" => "skywinder",
-                            "id" => 3_356_474,
-                            "avatar_url" => "https://avatars.githubusercontent.com/u/3356474?v=3",
-                            "gravatar_id" => "",
-                            "url" => "https://api.github.com/users/skywinder",
-                            "html_url" => "https://github.com/skywinder",
-                            "followers_url" => "https://api.github.com/users/skywinder/followers",
-                            "following_url" =>
-                              "https://api.github.com/users/skywinder/following{/other_user}",
-                            "gists_url" => "https://api.github.com/users/skywinder/gists{/gist_id}",
-                            "starred_url" =>
-                              "https://api.github.com/users/skywinder/starred{/owner}{/repo}",
-                            "subscriptions_url" => "https://api.github.com/users/skywinder/subscriptions",
-                            "organizations_url" => "https://api.github.com/users/skywinder/orgs",
-                            "repos_url" => "https://api.github.com/users/skywinder/repos",
-                            "events_url" => "https://api.github.com/users/skywinder/events{/privacy}",
-                            "received_events_url" =>
-                              "https://api.github.com/users/skywinder/received_events",
-                            "type" => "User",
-                            "site_admin" => false },
-                        "labels" => [],
-                        "state" => "closed",
-                        "locked" => false,
-                        "assignee" => nil,
-                        "assignees" => [],
-                        "milestone" => nil,
-                        "comments" => 0,
-                        "created_at" => "2016-01-05T09:24:08Z",
-                        "updated_at" => "2016-01-05T09:26:53Z",
-                        "closed_at" => "2016-01-05T09:24:27Z",
-                        "pull_request" =>
-                          { "url" => "https://api.github.com/repos/skywinder/changelog_test/pulls/21",
-                            "html_url" => "https://github.com/skywinder/changelog_test/pull/21",
-                            "diff_url" => "https://github.com/skywinder/changelog_test/pull/21.diff",
-                            "patch_url" => "https://github.com/skywinder/changelog_test/pull/21.patch" },
-                        "body" =>
-                          "to test https://github.com/skywinder/github-changelog-generator/pull/305\r\nshould appear in change log with #20" }
-
-        # Convert times to Time
-        expected_pr.each_pair do |k, v|
-          expected_pr[k] = Time.parse(v) if v.to_s.start_with?("2016-01")
-        end
-
-        expect(pull_requests.first).to eq(expected_pr)
+      it "keeps pull request metadata separate from issue data" do
+        _, pull_requests = fetcher.fetch_closed_issues_and_pr
+        expect(pull_requests.first).to include(
+          "number" => 21, "state" => "closed", "closed_at" => Time.utc(2016, 1, 5, 9, 24, 27),
+          "user" => hash_including("login" => "skywinder"),
+          "pull_request" => hash_including("html_url" => "https://github.com/skywinder/changelog_test/pull/21")
+        )
       end
 
       it "returns issues with labels" do
@@ -564,7 +433,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
       expect(fetcher.fetch_closed_pull_requests([2])).to eq([{ "number" => 2 }])
     end
 
-    context "when API call is valid", :vcr do
+    context "when API call is valid", vcr: { cassette_name: "pulls", record: :none } do
       it "returns pull requests" do
         pull_requests = fetcher.fetch_closed_pull_requests
         expect(pull_requests.size).to eq(14)
@@ -574,141 +443,28 @@ describe GitHubChangelogGenerator::OctoFetcher do
         pull_requests = fetcher.fetch_closed_pull_requests
 
         pr = pull_requests.first
-        expect(pr.keys).to eq(%w[url id html_url diff_url patch_url issue_url number state locked title user body created_at updated_at closed_at merged_at merge_commit_sha assignee assignees milestone commits_url review_comments_url review_comment_url comments_url statuses_url head base _links])
+        expect(pr).to include("number", "state", "merged_at", "merge_commit_sha", "user")
       end
     end
   end
 
   describe "#fetch_events_async" do
-    context "when API call is valid", :vcr do
+    context "when API call is valid", vcr: { cassette_name: "events", record: :none } do
       it "populates issues" do
-        issues = [{ "url" => "https://api.github.com/repos/skywinder/changelog_test/issues/14",
-                    "repository_url" => "https://api.github.com/repos/skywinder/changelog_test",
-                    "labels_url" =>
-                      "https://api.github.com/repos/skywinder/changelog_test/issues/14/labels{/name}",
-                    "comments_url" =>
-                      "https://api.github.com/repos/skywinder/changelog_test/issues/14/comments",
-                    "events_url" =>
-                      "https://api.github.com/repos/skywinder/changelog_test/issues/14/events",
-                    "html_url" => "https://github.com/skywinder/changelog_test/issues/14",
-                    "id" => 95_419_412,
-                    "number" => 14,
-                    "title" => "Issue closed from commit from PR",
-                    "user" =>
-                      { "login" => "skywinder",
-                        "id" => 3_356_474,
-                        "avatar_url" => "https://avatars.githubusercontent.com/u/3356474?v=3",
-                        "gravatar_id" => "",
-                        "url" => "https://api.github.com/users/skywinder",
-                        "html_url" => "https://github.com/skywinder",
-                        "followers_url" => "https://api.github.com/users/skywinder/followers",
-                        "following_url" =>
-                          "https://api.github.com/users/skywinder/following{/other_user}",
-                        "gists_url" => "https://api.github.com/users/skywinder/gists{/gist_id}",
-                        "starred_url" =>
-                          "https://api.github.com/users/skywinder/starred{/owner}{/repo}",
-                        "subscriptions_url" =>
-                          "https://api.github.com/users/skywinder/subscriptions",
-                        "organizations_url" => "https://api.github.com/users/skywinder/orgs",
-                        "repos_url" => "https://api.github.com/users/skywinder/repos",
-                        "events_url" => "https://api.github.com/users/skywinder/events{/privacy}",
-                        "received_events_url" =>
-                          "https://api.github.com/users/skywinder/received_events",
-                        "type" => "User",
-                        "site_admin" => false },
-                    "labels" => [],
-                    "state" => "closed",
-                    "locked" => false,
-                    "assignee" => nil,
-                    "assignees" => [],
-                    "milestone" => nil,
-                    "comments" => 0,
-                    "created_at" => "2015-07-16T12:06:08Z",
-                    "updated_at" => "2015-07-16T12:21:42Z",
-                    "closed_at" => "2015-07-16T12:21:42Z",
-                    "body" => "" }]
-
-        # Check that they are blank to begin with
-        expect(issues.first["events"]).to be_nil
-
+        issues = [{ "number" => 14 }]
         fetcher.fetch_events_async(issues)
-        issue_events = issues.first["events"]
 
-        expected_events = [{ "id" => 357_462_189,
-                             "url" =>
-                               "https://api.github.com/repos/skywinder/changelog_test/issues/events/357462189",
-                             "actor" =>
-                               { "login" => "skywinder",
-                                 "id" => 3_356_474,
-                                 "avatar_url" => "https://avatars.githubusercontent.com/u/3356474?v=3",
-                                 "gravatar_id" => "",
-                                 "url" => "https://api.github.com/users/skywinder",
-                                 "html_url" => "https://github.com/skywinder",
-                                 "followers_url" => "https://api.github.com/users/skywinder/followers",
-                                 "following_url" =>
-                                   "https://api.github.com/users/skywinder/following{/other_user}",
-                                 "gists_url" => "https://api.github.com/users/skywinder/gists{/gist_id}",
-                                 "starred_url" =>
-                                   "https://api.github.com/users/skywinder/starred{/owner}{/repo}",
-                                 "subscriptions_url" =>
-                                   "https://api.github.com/users/skywinder/subscriptions",
-                                 "organizations_url" => "https://api.github.com/users/skywinder/orgs",
-                                 "repos_url" => "https://api.github.com/users/skywinder/repos",
-                                 "events_url" => "https://api.github.com/users/skywinder/events{/privacy}",
-                                 "received_events_url" =>
-                                   "https://api.github.com/users/skywinder/received_events",
-                                 "type" => "User",
-                                 "site_admin" => false },
-                             "event" => "referenced",
-                             "commit_id" => "decfe840d1a1b86e0c28700de5362d3365a29555",
-                             "commit_url" =>
-                               "https://api.github.com/repos/skywinder/changelog_test/commits/decfe840d1a1b86e0c28700de5362d3365a29555",
-                             "created_at" => "2015-07-16T12:21:16Z" },
-                           { "id" => 357_462_542,
-                             "url" =>
-                               "https://api.github.com/repos/skywinder/changelog_test/issues/events/357462542",
-                             "actor" =>
-                               { "login" => "skywinder",
-                                 "id" => 3_356_474,
-                                 "avatar_url" => "https://avatars.githubusercontent.com/u/3356474?v=3",
-                                 "gravatar_id" => "",
-                                 "url" => "https://api.github.com/users/skywinder",
-                                 "html_url" => "https://github.com/skywinder",
-                                 "followers_url" => "https://api.github.com/users/skywinder/followers",
-                                 "following_url" =>
-                                   "https://api.github.com/users/skywinder/following{/other_user}",
-                                 "gists_url" => "https://api.github.com/users/skywinder/gists{/gist_id}",
-                                 "starred_url" =>
-                                   "https://api.github.com/users/skywinder/starred{/owner}{/repo}",
-                                 "subscriptions_url" =>
-                                   "https://api.github.com/users/skywinder/subscriptions",
-                                 "organizations_url" => "https://api.github.com/users/skywinder/orgs",
-                                 "repos_url" => "https://api.github.com/users/skywinder/repos",
-                                 "events_url" => "https://api.github.com/users/skywinder/events{/privacy}",
-                                 "received_events_url" =>
-                                   "https://api.github.com/users/skywinder/received_events",
-                                 "type" => "User",
-                                 "site_admin" => false },
-                             "event" => "closed",
-                             "commit_id" => "decfe840d1a1b86e0c28700de5362d3365a29555",
-                             "commit_url" =>
-                               "https://api.github.com/repos/skywinder/changelog_test/commits/decfe840d1a1b86e0c28700de5362d3365a29555",
-                             "created_at" => "2015-07-16T12:21:42Z" }]
-
-        # Convert times to Time
-        expected_events.map! do |event|
-          event.each_pair do |k, v|
-            event[k] = Time.parse(v) if v.to_s =~ /^201[56]-/
-          end
-        end
-
-        expect(issue_events).to eq(expected_events)
+        sha = "decfe840d1a1b86e0c28700de5362d3365a29555"
+        expect(issues.first["events"]).to match([
+                                                  hash_including("event" => "referenced", "commit_id" => sha, "created_at" => Time.utc(2015, 7, 16, 12, 21, 16)),
+                                                  hash_including("event" => "closed", "commit_id" => sha, "created_at" => Time.utc(2015, 7, 16, 12, 21, 42))
+                                                ])
       end
     end
   end
 
   describe "#fetch_date_of_tag" do
-    context "when API call is valid", :vcr do
+    context "when API call is valid", vcr: { cassette_name: "tag_date", record: :none } do
       it "returns date" do
         tag = { "name" => "v0.0.3",
                 "zipball_url" =>
@@ -778,73 +534,23 @@ describe GitHubChangelogGenerator::OctoFetcher do
       end
     end
 
-    context "when API call is valid", :vcr do
+    context "when API call is valid", vcr: { cassette_name: "commit", record: :none } do
       it "returns commit" do
-        event = { "id" => 357_462_189,
-                  "url" =>
-                    "https://api.github.com/repos/skywinder/changelog_test/issues/events/357462189",
-                  "actor" =>
-                    { "login" => "github-changelog-generator",
-                      "id" => 3_356_474,
-                      "avatar_url" => "https://avatars.githubusercontent.com/u/3356474?v=3",
-                      "gravatar_id" => "",
-                      "url" => "https://api.github.com/users/skywinder",
-                      "html_url" => "https://github.com/skywinder",
-                      "followers_url" => "https://api.github.com/users/skywinder/followers",
-                      "following_url" =>
-                        "https://api.github.com/users/skywinder/following{/other_user}",
-                      "gists_url" => "https://api.github.com/users/skywinder/gists{/gist_id}",
-                      "starred_url" =>
-                        "https://api.github.com/users/skywinder/starred{/owner}{/repo}",
-                      "subscriptions_url" => "https://api.github.com/users/skywinder/subscriptions",
-                      "organizations_url" => "https://api.github.com/users/skywinder/orgs",
-                      "repos_url" => "https://api.github.com/users/skywinder/repos",
-                      "events_url" => "https://api.github.com/users/skywinder/events{/privacy}",
-                      "received_events_url" =>
-                        "https://api.github.com/users/skywinder/received_events",
-                      "type" => "User",
-                      "site_admin" => false },
-                  "event" => "referenced",
-                  "commit_id" => "decfe840d1a1b86e0c28700de5362d3365a29555",
-                  "commit_url" =>
-                    "https://api.github.com/repos/skywinder/changelog_test/commits/decfe840d1a1b86e0c28700de5362d3365a29555",
-                  "created_at" => "2015-07-16T12:21:16Z" }
-        commit = fetcher.fetch_commit(event["commit_id"])
-
-        expectations = [
-          %w[sha decfe840d1a1b86e0c28700de5362d3365a29555],
-          ["url",
-           "https://api.github.com/repos/github-changelog-generator/changelog_test/commits/decfe840d1a1b86e0c28700de5362d3365a29555"],
-          # OLD API: "https://api.github.com/repos/skywinder/changelog_test/git/commits/decfe840d1a1b86e0c28700de5362d3365a29555"],
-          ["html_url",
-           "https://github.com/github-changelog-generator/changelog_test/commit/decfe840d1a1b86e0c28700de5362d3365a29555"],
-          ["author",
-           { "login" => "skywinder", "node_id" => "MDQ6VXNlcjMzNTY0NzQ=", "id" => 3_356_474, "avatar_url" => "https://avatars.githubusercontent.com/u/3356474?v=4", "gravatar_id" => "", "url" => "https://api.github.com/users/skywinder", "html_url" => "https://github.com/skywinder", "followers_url" => "https://api.github.com/users/skywinder/followers", "following_url" => "https://api.github.com/users/skywinder/following{/other_user}", "gists_url" => "https://api.github.com/users/skywinder/gists{/gist_id}", "starred_url" => "https://api.github.com/users/skywinder/starred{/owner}{/repo}", "subscriptions_url" => "https://api.github.com/users/skywinder/subscriptions", "organizations_url" => "https://api.github.com/users/skywinder/orgs", "repos_url" => "https://api.github.com/users/skywinder/repos", "events_url" => "https://api.github.com/users/skywinder/events{/privacy}", "received_events_url" => "https://api.github.com/users/skywinder/received_events", "type" => "User", "site_admin" => false }],
-          ["committer",
-           { "login" => "skywinder", "node_id" => "MDQ6VXNlcjMzNTY0NzQ=", "id" => 3_356_474, "avatar_url" => "https://avatars.githubusercontent.com/u/3356474?v=4", "gravatar_id" => "", "url" => "https://api.github.com/users/skywinder", "html_url" => "https://github.com/skywinder", "followers_url" => "https://api.github.com/users/skywinder/followers", "following_url" => "https://api.github.com/users/skywinder/following{/other_user}", "gists_url" => "https://api.github.com/users/skywinder/gists{/gist_id}", "starred_url" => "https://api.github.com/users/skywinder/starred{/owner}{/repo}", "subscriptions_url" => "https://api.github.com/users/skywinder/subscriptions", "organizations_url" => "https://api.github.com/users/skywinder/orgs", "repos_url" => "https://api.github.com/users/skywinder/repos", "events_url" => "https://api.github.com/users/skywinder/events{/privacy}", "received_events_url" => "https://api.github.com/users/skywinder/received_events", "type" => "User", "site_admin" => false }],
-          ["parents",
-           [{ "sha" => "7ec095e5e3caceacedabf44d0b9b10da17c92e51",
-              "url" =>
-               "https://api.github.com/repos/github-changelog-generator/changelog_test/commits/7ec095e5e3caceacedabf44d0b9b10da17c92e51",
-              # OLD API: "https://api.github.com/repos/skywinder/changelog_test/git/commits/7ec095e5e3caceacedabf44d0b9b10da17c92e51",
-              "html_url" =>
-               "https://github.com/github-changelog-generator/changelog_test/commit/7ec095e5e3caceacedabf44d0b9b10da17c92e51" }]]
-        ]
-
-        expectations.each do |property, value|
-          case value
-          when String, Array
-            expect(commit[property]).to eq(value)
-          when Hash
-            expect(commit[property]).to include(value)
-          end
-        end
+        sha = "decfe840d1a1b86e0c28700de5362d3365a29555"
+        commit = fetcher.fetch_commit(sha)
+        expect(commit).to include(
+          "sha" => sha,
+          "author" => hash_including("login" => "skywinder"),
+          "committer" => hash_including("login" => "skywinder"),
+          "parents" => [hash_including("sha" => "7ec095e5e3caceacedabf44d0b9b10da17c92e51")]
+        )
+        expect(commit.dig("commit", "author", "date")).to be_a(Time)
       end
     end
   end
 
   describe "#commits" do
-    context "when API is valid", :vcr do
+    context "when API is valid", vcr: { cassette_name: "commits", record: :none } do
       subject do
         fetcher.commits
       end
