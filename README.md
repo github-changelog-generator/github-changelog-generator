@@ -103,7 +103,7 @@ workspace for a later step to review or upload as an artifact.
   env:
     CHANGELOG_GITHUB_TOKEN: ${{ github.token }}
   run: |
-    gem install github_changelog_generator --version 1.23.0 --no-document
+    gem install github_changelog_generator --version 1.24.0 --no-document
     github_changelog_generator --output CHANGELOG.preview.md
 ```
 
