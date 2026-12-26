@@ -82,7 +82,7 @@ module GitHubChangelogGenerator
     end
 
     def read(file_path)
-      parse File.read(file_path)
+      parse File.read(file_path, encoding: "UTF-8")
     end
   end
 end
