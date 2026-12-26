@@ -109,6 +109,13 @@ exclude-labels=duplicate,question,invalid,wontfix,internal
 This example lists published releases only, includes the first line of each
 description and sets the list of labels to exclude.
 
+To use a Markdown file as a multiline header, pass its contents as one
+quoted argument in a POSIX shell. Include the title in the file.
+
+```sh
+github_changelog_generator --header-label "$(cat HEADER.md)" --output preview.md
+```
+
 ### Labels and milestones
 
 - Use `bug` and `enhancement` to group fixes and improvements.
@@ -174,7 +181,7 @@ Set `config.config_file = "release.conf"` to select another file or
 
 ## Migrating from a manual changelog
 
-Save the existing entries as `HISTORY.md`. The generator automatically appends
+Save the existing entries as a UTF-8 file named `HISTORY.md`. The generator automatically appends
 that file after the new entries. Use `--base` to select a different file.
 For example, if the last handwritten release was `v1.0.0`, run
 

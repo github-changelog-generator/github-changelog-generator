@@ -92,6 +92,26 @@ module GitHubChangelogGenerator
       end
     end
 
+    it "infers a tag and appends UTF-8 notes even under an ASCII locale" do
+      original = Encoding.default_external
+      Tempfile.create do |file|
+        file.binmode
+        file.write("## [v1]\n\nMünchen 東京\n")
+        file.flush
+        Encoding.default_external = Encoding::US_ASCII
+        output = generate("--base", file.path)
+        expect(output).to include("compare/v1...v2", "## [v1]\n\nMünchen 東京")
+        expect(output).not_to include("Item 1")
+      end
+    ensure
+      Encoding.default_external = original
+    end
+
+    it "accepts a multiline Markdown header read by the shell" do
+      header = "# Changes\n\n**Legend**\n\n- Fixes"
+      expect(generate("--header-label", header)).to start_with("#{header}\n\n## [v2]")
+    end
+
     it "keeps older issues without a lower bound" do
       generate("--incremental")
       expect(requested.last).to eq([1, 2, 3, 4, 7])
