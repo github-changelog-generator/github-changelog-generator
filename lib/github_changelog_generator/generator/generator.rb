@@ -195,17 +195,25 @@ module GitHubChangelogGenerator
       updated.is_a?(Time) && updated < cutoff
     end
 
+    # CLI arguments and configuration values can still be in the local
+    # encoding after Reader has converted the base file to UTF-8.
+    def template_text(key)
+      value = @options[key]
+      value.encode(Encoding::UTF_8) if value
+    end
+
     # Strip only the generated wrapper around a base file. The same strings
     # can appear in handwritten notes, code examples and release summaries.
     # @param log [String] Old lines are fixed
     def remove_old_fixed_string(log)
-      log.delete_prefix!(@options[:frontmatter]) if @options[:frontmatter].present?
-      if @options[:header].present?
-        header = Regexp.escape(@options[:header])
+      frontmatter = template_text(:frontmatter)
+      header = template_text(:header)
+      log.sub!(/\A(?:[ \t]*\r?\n)*#{Regexp.escape(frontmatter)}/, "") if frontmatter.present?
+      if header.present?
         # Older output may have repeated headers or no break before the first release.
-        log.sub!(/\A(?:#{header}(?:(?:\r?\n){1,2}|(?=## )|\z))+/, "")
+        log.sub!(/\A(?:[ \t]*\r?\n)*(?:#{Regexp.escape(header)}(?:(?:\r?\n){1,2}|(?=## )|\z))+/, "")
       end
-      credit = /(?:\A|(?:\r?\n){1,2})#{Regexp.escape(CREDIT_LINE.chomp)}(?:\r?\n)?\z/
+      credit = /(?:\A|(?:\r?\n){1,2})#{Regexp.escape(CREDIT_LINE.chomp)}(?:\r?\n[ \t]*)*\z/
       log.sub!(credit, "") while log.match?(credit)
       log
     end
@@ -214,9 +222,9 @@ module GitHubChangelogGenerator
     # messages of the same wording are removed.
     # @param log [String]
     def insert_fixed_string(log)
-      ins = +""
-      ins += @options[:frontmatter] if @options[:frontmatter]
-      ins += "#{@options[:header]}\n\n" if @options[:header].present?
+      ins = template_text(:frontmatter) || +""
+      header = template_text(:header)
+      ins += "#{header}\n\n" if header.present?
       log.insert(0, ins)
       log += "\n\n#{CREDIT_LINE}"
       log
