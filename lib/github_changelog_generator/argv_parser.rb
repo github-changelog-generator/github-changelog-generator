@@ -36,7 +36,10 @@ module GitHubChangelogGenerator
         opts.on("-o", "--output NAME", "Output file. To print to STDOUT instead, use blank as path. Default is CHANGELOG.md") do |last|
           options[:output] = last
         end
-        opts.on("-b", "--base NAME", "Optional base file to append generated changes to. Default is HISTORY.md") do |last|
+        opts.on("--no-base", "Skip base history and tag inference.") do
+          options[:base] = ""
+        end
+        opts.on("-b", "--base FILE", "Append older entries from FILE (default", "HISTORY.md) and infer a starting tag.") do |last|
           options[:base] = last
         end
         opts.on("--summary-label LABEL", "Set up custom label for the release summary section. Default is \"\".") do |v|
@@ -121,7 +124,15 @@ module GitHubChangelogGenerator
         opts.on("--last-tags N", "Show only the latest N tagged releases. Unreleased is separate.") do |count|
           options[:last_tags] = count
         end
-        opts.on("--[no-]skip-empty-releases", "Hide tagged releases with no visible changes.") do |value|
+        # Preserve the unambiguous prefixes accepted before --latest was added.
+        %w[l la].each { |prefix| opts.top.long[prefix] = opts.top.long.fetch("last-tags") }
+        opts.on("--latest", "Show the latest selected tag without", "pending changes or base history.") do
+          options[:last_tags] = "1"
+          options[:unreleased] = false
+          options[:unreleased_only] = false
+          options[:base] = ""
+        end
+        opts.on("--[no-]skip-empty-releases", "Skip empty tags before counting releases.") do |value|
           options[:skip_empty_releases] = value
         end
         opts.on("--unreleased-only", "Generate log from unreleased closed issues only.") do |v|
