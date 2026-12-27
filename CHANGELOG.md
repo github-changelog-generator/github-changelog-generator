@@ -6,6 +6,7 @@
 
 - Regenerating a changelog with `--base` now keeps a single header and credit when the file starts with a UTF-8 BOM or has extra blank lines before the header or after the credit. Markdown inside the notes is preserved. [#1108](https://github.com/github-changelog-generator/github-changelog-generator/pull/1108)
 - Fixed an encoding error when a non-ASCII header or front matter used Ruby's external encoding, such as Windows-1252. The generator converts these settings to UTF-8 before matching them against the base file and writing the result. [#1108](https://github.com/github-changelog-generator/github-changelog-generator/pull/1108)
+- UTF-8 text passed to `--header-label` works under `LC_ALL=C` even when Ruby treats the argument as binary data. [#1109](https://github.com/github-changelog-generator/github-changelog-generator/pull/1109)
 
 ## [v1.24.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.24.0) (2026-12-26)
 
