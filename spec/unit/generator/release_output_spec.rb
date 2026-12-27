@@ -30,6 +30,11 @@ module GitHubChangelogGenerator
       end
     end
 
+    it "keeps the formerly unambiguous last-tags abbreviations" do
+      expect(generate("--l", "2")).to eq(generate("--last-tags", "2"))
+      expect(generate("--la=1")).to eq(generate("--last-tags", "1"))
+    end
+
     it "renders the latest selected tag without pending changes or automatic history" do
       issues << issue(4, 4)
       Dir.mktmpdir do |dir|

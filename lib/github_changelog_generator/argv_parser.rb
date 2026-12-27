@@ -124,6 +124,8 @@ module GitHubChangelogGenerator
         opts.on("--last-tags N", "Show only the latest N tagged releases. Unreleased is separate.") do |count|
           options[:last_tags] = count
         end
+        # Preserve the unambiguous prefixes accepted before --latest was added.
+        %w[l la].each { |prefix| opts.top.long[prefix] = opts.top.long.fetch("last-tags") }
         opts.on("--latest", "Show the latest selected tag without", "pending changes or base history.") do
           options[:last_tags] = "1"
           options[:unreleased] = false
