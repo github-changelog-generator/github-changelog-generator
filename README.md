@@ -128,6 +128,18 @@ quoted argument in a POSIX shell. Include the title in the file.
 github_changelog_generator --header-label "$(cat HEADER.md)" --output preview.md
 ```
 
+### Conflicting options
+
+The generator warns on standard error when one setting overrides another.
+These combinations keep their existing behavior in scripts and configuration files.
+
+| Setting | Ignored when this setting is active |
+| --- | --- |
+| `--exclude-tags` | `--exclude-tags-regex` |
+| `--configure-sections` | `--add-sections` |
+| `--unreleased-only` | `--no-unreleased`, `--last-tags` |
+| `--no-unreleased` without `--unreleased-only` | `--future-release` |
+
 ### Dates and pull requests
 
 - `--issue-line-date` prefixes each issue with its closing date and each PR with
