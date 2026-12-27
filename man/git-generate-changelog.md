@@ -281,7 +281,11 @@ Automatically generate changelog from your tags, issues, labels and pull request
 
   -h, --help
 
-  Displays Help.
+  Show common options and examples.
+
+  --help-all
+
+  List all options grouped by topic.
 
 ## REBASED COMMITS
 
