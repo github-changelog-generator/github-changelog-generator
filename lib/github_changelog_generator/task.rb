@@ -8,25 +8,12 @@ module GitHubChangelogGenerator
   class RakeTask < ::Rake::TaskLib
     include ::Rake::DSL if defined?(::Rake::DSL)
 
-    OPTIONS = %w[ user project token date_format date_offset output
-                  issue_line_date issue_links exclude_pr_authors sort_prs_by_merge_date
-                  bug_prefix enhancement_prefix issue_prefix
-                  header merge_prefix issues
-                  add_issues_wo_labels add_pr_wo_labels
-                  pulls filter_issues_by_milestone author
-                  unreleased_only unreleased unreleased_label last_tags skip_empty_releases
-                  compare_link include_labels exclude_labels exclude_converted_issues
-                  bug_labels enhancement_labels include_tags_regex
-                  between_tags exclude_tags exclude_tags_regex since_tag incremental max_issues
-                  github_site github_endpoint simple_list
-                  future_release release_branch verbose release_url
-                  base configure_sections add_sections http_cache commit_cache]
+    OPTIONS = (Options::KNOWN_OPTIONS - [:config_file]).map(&:to_s).freeze
 
     attr_accessor :config_file
-
-    OPTIONS.each do |o|
-      attr_accessor o.to_sym
-    end
+    attr_writer(*OPTIONS)
+    # Keep Kernel#require available to task definitions.
+    attr_reader(*(OPTIONS - ["require"]))
 
     # Public: Initialise a new GitHubChangelogGenerator::RakeTask.
     #

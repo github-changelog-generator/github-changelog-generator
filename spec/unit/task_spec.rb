@@ -48,6 +48,18 @@ RSpec.describe GitHubChangelogGenerator::RakeTask do
                                        exclude_pr_authors: %w[bot octocat])
   end
 
+  it "provides setters for all generator settings and lets Rake override file values" do
+    File.write(".github_changelog_generator", "user=org\nproject=repo\nissue-line-body=true\nsecurity-prefix=Old\n")
+    options = run_task do |task|
+      GitHubChangelogGenerator::Options::KNOWN_OPTIONS.each { |key| expect(task).to respond_to(:"#{key}=") }
+      task.issue_line_body = false
+      task.security_prefix = "Fixes"
+      task.due_tag = "v3"
+    end
+
+    expect(options.to_hash).to include(issue_line_body: false, security_prefix: "Fixes", due_tag: "v3")
+  end
+
   it "supports an alternate path" do
     File.write("custom.conf", "user=owner\nproject=repo\noutput=custom.md\n")
     run_task { |task| task.config_file = "custom.conf" }

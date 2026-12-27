@@ -87,15 +87,19 @@
 
 <p>  -u, --user USER</p>
 
-<p>  Username of the owner of target GitHub repo.</p>
+<p>  Owner or organization. Defaults to the owner from the Git remote.</p>
 
 <p>  -p, --project PROJECT</p>
 
-<p>  Name of project on GitHub.</p>
+<p>  Repository name. Defaults to the repository from the Git remote.</p>
 
 <p>  -t, --token TOKEN</p>
 
-<p>  To make more than 60 requests per hour your GitHub token is required. You can generate it at: https://github.com/settings/tokens/new</p>
+<p>  GitHub token. Prefer the <code>CHANGELOG_GITHUB_TOKEN</code> environment variable.</p>
+
+<p>  --config-file FILE</p>
+
+<p>  Read project settings from FILE instead of <code>.github_changelog_generator</code> in the current directory. Command-line settings take precedence.</p>
 
 <p>  -f, --date-format FORMAT</p>
 
@@ -107,7 +111,7 @@
 
 <p>  -b, --base NAME</p>
 
-<p>  Optional base file to append generated changes to.</p>
+<p>  Append older entries from HISTORY.md by default. Its first release can set the starting tag. Pass <code>--base ""</code> to skip it.</p>
 
 <p>  --summary-label LABEL</p>
 
@@ -135,7 +139,7 @@
 
 <p>  --security-label LABEL</p>
 
-<p>  Set up custom label for security section. Default is "<strong>Security:</strong>".</p>
+<p>  Set up custom label for security section. Default is "<strong>Security fixes:</strong>".</p>
 
 <p>  --issues-label LABEL</p>
 
@@ -145,11 +149,11 @@
 
 <p>  Set up custom header label. Default is "# Changelog".</p>
 
-<p>  --configure-sections HASH, STRING</p>
+<p>  --configure-sections JSON</p>
 
 <p>  Define your own set of sections which overrides all default sections.</p>
 
-<p>  --add-sections HASH, STRING</p>
+<p>  --add-sections JSON</p>
 
 <p>  Add new sections but keep the default sections.</p>
 
@@ -163,7 +167,7 @@
 
 <p>  --[no-]issues</p>
 
-<p>  Include closed issues in changelog. Default is true.</p>
+<p>  Include closed issues outside the release summary. Default is true.</p>
 
 <p>  --[no-]issues-wo-labels</p>
 
@@ -189,9 +193,13 @@
 
 <p>  Add author of pull request at the end. Default is true.</p>
 
+<p>  --contributors-on-own-line</p>
+
+<p>  Show each pull request author on a separate line in italics. Default is false.</p>
+
 <p>  --usernames-as-github-logins</p>
 
-<p>  Use GitHub tags instead of Markdown links for the author of an issue or pull-request.</p>
+<p>  Show pull request authors as @logins instead of Markdown links.</p>
 
 <p>  --last-tags N</p>
 
@@ -223,15 +231,15 @@
 
 <p>  --unreleased-only</p>
 
-<p>  Generate log from unreleased closed issues only.</p>
+<p>  Generate only the pending section. Any base entries are still appended.</p>
 
 <p>  --[no-]unreleased</p>
 
-<p>  Add to log unreleased closed issues. Default is true.</p>
+<p>  Include unreleased issues and merged pull requests. Default is true.</p>
 
 <p>  --unreleased-label LABEL</p>
 
-<p>  Set up custom label for unreleased closed issues section. Default is "<strong>Unreleased:</strong>".</p>
+<p>  Set up custom label for unreleased closed issues section. Default is "Unreleased".</p>
 
 <p>  --[no-]compare-link</p>
 
@@ -239,11 +247,15 @@
 
 <p>  --include-labels x,y,z</p>
 
-<p>  Of the labeled issues, only include the ones with the specified labels.</p>
+<p>  Filter labeled issues and pull requests. Entries without labels are included by default.</p>
+
+<p>  --[no-]exclude-converted-issues</p>
+
+<p>  Skip likely issue-to-discussion conversions. Requires read access to Discussions and extra requests. Default is false.</p>
 
 <p>  --exclude-labels x,y,z</p>
 
-<p>  Issues with the specified labels will be excluded from changelog. Default is 'duplicate,question,invalid,wontfix'.</p>
+<p>  Replace the excluded labels for issues and pull requests. Defaults are <code>duplicate,question,invalid,wontfix,Duplicate,Question,Invalid,Wontfix,Meta: Exclude From Changelog</code>.</p>
 
 <p>  --summary-labels x,y,z</p>
 
@@ -251,31 +263,39 @@
 
 <p>  --breaking-labels x,y,z</p>
 
-<p>  Issues with these labels will be added to a new section, called "Breaking changes". Default is 'backwards-incompatible,breaking'.</p>
+<p>  Issues with these labels will be added to a new section, called "Breaking changes". Default is 'backwards-incompatible,Backwards incompatible,breaking'.</p>
 
 <p>  --enhancement-labels x,y,z</p>
 
-<p>  Issues with the specified labels will be added to "Implemented enhancements" section. Default is 'enhancement,Enhancement'.</p>
+<p>  Issues with the specified labels will be added to "Implemented enhancements" section. Default is 'enhancement,Enhancement,Type: Enhancement'.</p>
 
 <p>  --bug-labels x,y,z</p>
 
-<p>  Issues with the specified labels will be added to "Fixed bugs" section. Default is 'bug,Bug'.</p>
+<p>  Issues with the specified labels will be added to "Fixed bugs" section. Default is 'bug,Bug,Type: Bug'.</p>
 
 <p>  --deprecated-labels x,y,z</p>
 
-<p>  Issues with the specified labels will be added to a section called "Deprecated". Default is 'deprecated,Deprecated'.</p>
+<p>  Issues with the specified labels will be added to a section called "Deprecated". Default is 'deprecated,Deprecated,Type: Deprecated'.</p>
 
 <p>  --removed-labels x,y,z</p>
 
-<p>  Issues with the specified labels will be added to a section called "Removed". Default is 'removed,Removed'.</p>
+<p>  Issues with the specified labels will be added to a section called "Removed". Default is 'removed,Removed,Type: Removed'.</p>
 
 <p>  --security-labels x,y,z</p>
 
-<p>  Issues with the specified labels will be added to a section called "Security fixes". Default is 'security,Security'.</p>
+<p>  Issues with the specified labels will be added to a section called "Security fixes". Default is 'security,Security,Type: Security'.</p>
 
 <p>  --issue-line-labels x,y,z</p>
 
 <p>  The specified labels will be shown in brackets next to each matching issue. Use "ALL" to show all labels. Default is [].</p>
+
+<p>  --[no-]issue-line-body</p>
+
+<p>  Include the first line of each issue or pull request description. Default is false.</p>
+
+<p>  --include-tags-regex REGEX</p>
+
+<p>  Select tags matching the regular expression before applying exclusions.</p>
 
 <p>  --exclude-tags x,y,z</p>
 
@@ -283,11 +303,15 @@
 
 <p>  --exclude-tags-regex REGEX</p>
 
-<p>  Apply a regular expression on tag names so that they can be excluded, for example: --exclude-tags-regex ".*+\d{1,}".</p>
+<p>  Exclude tags matching the regular expression. An explicit list of excluded tags takes precedence.</p>
 
 <p>  --since-tag x</p>
 
 <p>  Changelog will start after specified tag.</p>
+
+<p>  --[no-]incremental</p>
+
+<p>  Skip older event requests using the starting tag or base history. Default is false.</p>
 
 <p>  --due-tag x</p>
 
@@ -299,7 +323,7 @@
 
 <p>  --max-issues NUMBER</p>
 
-<p>  Maximum number of issues to fetch from GitHub. Default is unlimited.</p>
+<p>  Stop fetching after the page reaching this count of issues and pull requests. Default is unlimited.</p>
 
 <p>  --release-url URL</p>
 
@@ -319,19 +343,23 @@
 
 <p>  --future-release RELEASE-VERSION</p>
 
-<p>  Put the unreleased changes in the specified release number.</p>
+<p>  Name the upcoming release and show it even when empty.</p>
 
 <p>  --release-branch RELEASE-BRANCH</p>
 
-<p>  Limit pull requests to the release branch, such as master or release.</p>
+<p>  Use this branch for commit history and pull request matching. Tags from other branches may still appear.</p>
 
-<p>  --http-cache</p>
+<p>  --[no-]http-cache</p>
 
 <p>  Use HTTP Cache to cache GitHub API requests (useful for large repos). Default is true.</p>
 
-<p>  --[no-]cache-file CACHE-FILE</p>
+<p>  --cache-file DIR</p>
 
-<p>  Filename to use for cache. Default is github-changelog-http-cache in a temporary directory.</p>
+<p>  Directory for the HTTP cache. Default is github-changelog-http-cache in a temporary directory.</p>
+
+<p>  --commit-cache DIR</p>
+
+<p>  Cache individual commit lookups by full SHA for up to 24 hours, independently of HTTP caching.</p>
 
 <p>  --cache-log CACHE-LOG</p>
 
@@ -339,11 +367,11 @@
 
 <p>  --ssl-ca-file PATH</p>
 
-<p>  Path to cacert.pem file. Default is a bundled lib/github_changelog_generator/ssl_certs/cacert.pem. Respects SSL_CA_PATH.</p>
+<p>  Path to cacert.pem file. Default is a bundled lib/github_changelog_generator/ssl_certs/cacert.pem. Respects <code>SSL_CA_FILE</code>.</p>
 
 <p>  --require file1.rb,file2.rb</p>
 
-<p>  Paths to Ruby file(s) to require before generating changelog.</p>
+<p>  Explicitly load trusted Ruby files before generation. Project configuration files cannot enable this option.</p>
 
 <p>  --[no-]verbose</p>
 
@@ -363,6 +391,10 @@
 
 <h2 id="EXAMPLES">EXAMPLES</h2>
 
+<pre><code>git generate-changelog --output preview.md
+git generate-changelog --last-tags 1 --no-unreleased --base "" -o latest.md
+</code></pre>
+
 <h2 id="AUTHOR">AUTHOR</h2>
 
 <p>Written by Petr Korolev sky4winder@gmail.com</p>
@@ -378,7 +410,7 @@
 
   <ol class='man-decor man-foot man foot'>
     <li class='tl'></li>
-    <li class='tc'>May 2020</li>
+    <li class='tc'>December 2026</li>
     <li class='tr'>git-generate-changelog(1)</li>
   </ol>
 
