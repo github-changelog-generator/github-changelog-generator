@@ -30,6 +30,34 @@ module GitHubChangelogGenerator
       end
     end
 
+    it "renders the latest selected tag without pending changes or automatic history" do
+      issues << issue(4, 4)
+      Dir.mktmpdir do |dir|
+        Dir.chdir(dir) do
+          File.write("HISTORY.md", "## [absent]\n\nManual notes\n")
+          File.write(".github_changelog_generator", "unreleased-only=true\nlast-tags=2\n")
+          options = Parser.parse_options(%w[-u org -p repo --no-verbose --latest])
+          output = described_class.new(options).compound_changelog
+          expect(output).to eq(generate("--last-tags", "1", "--no-unreleased"))
+          expect(generate("--latest", "--due-tag", "v3")).to include("## [v2]")
+        end
+      end
+    end
+
+    it "honors later flags and keeps an explicit empty base working" do
+      expect(generate("--latest", "--last-tags", "2", "--unreleased", "--future-release", "v4"))
+        .to eq(generate("--last-tags", "2", "--future-release", "v4"))
+      expect(generate("--unreleased-only", "--latest")).to eq(generate("--latest"))
+
+      Tempfile.create do |file|
+        file.write("Manual notes\n")
+        file.flush
+        expect(generate("--base", file.path, "--no-base")).to eq(generate("--base", ""))
+        expect(generate("--latest", "--base", file.path)).to include("Manual notes")
+        expect(generate("--no-base", "-b", file.path)).to include("Manual notes")
+      end
+    end
+
     it "selects the latest release by date without widening its issue window" do
       output = generate("--last-tags", "1", "--no-unreleased")
       expect(output).to include("compare/v2...v3", "Change 3")

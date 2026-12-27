@@ -36,6 +36,9 @@ module GitHubChangelogGenerator
         opts.on("-o", "--output NAME", "Output file. To print to STDOUT instead, use blank as path. Default is CHANGELOG.md") do |last|
           options[:output] = last
         end
+        opts.on("--no-base", "Skip base history and its inferred starting tag.") do
+          options[:base] = ""
+        end
         opts.on("-b", "--base NAME", "Optional base file to append generated changes to. Default is HISTORY.md") do |last|
           options[:base] = last
         end
@@ -120,6 +123,12 @@ module GitHubChangelogGenerator
         end
         opts.on("--last-tags N", "Show only the latest N tagged releases. Unreleased is separate.") do |count|
           options[:last_tags] = count
+        end
+        opts.on("--latest", "Show the latest selected tag without Unreleased or base history.") do
+          options[:last_tags] = "1"
+          options[:unreleased] = false
+          options[:unreleased_only] = false
+          options[:base] = ""
         end
         opts.on("--[no-]skip-empty-releases", "Hide tagged releases with no visible changes.") do |value|
           options[:skip_empty_releases] = value

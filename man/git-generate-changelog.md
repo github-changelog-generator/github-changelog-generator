@@ -123,6 +123,14 @@ Automatically generate changelog from your tags, issues, labels and pull request
 
   Show the latest N tagged releases in the selected range. Unreleased and base entries do not count.
 
+  --latest
+
+  Show the latest selected tag without Unreleased or base history. Overrides unreleased-only. Later flags take precedence.
+
+  --no-base
+
+  Skip the base file and its inferred starting tag. Equivalent to `--base ""`.
+
   --[no-]skip-empty-releases
 
   Hide empty tagged releases before counting them. Keep their original comparison and date boundaries.

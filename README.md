@@ -71,7 +71,15 @@ gh release create v1.1.0 --verify-tag --title v1.1.0 --notes-file notes.md
 For a changelog of all published releases, use `--no-unreleased`.
 Use `--unreleased-only` for a preview of changes since the latest tag.
 
-To generate notes for just the latest tagged release without knowing its name, run
+For the latest tagged release in the selected range, use `--latest` (planned for
+v1.25.0). This skips Unreleased and the base file, even if the project
+configuration selects `unreleased-only`. Later flags can override the shortcut.
+
+```sh
+github_changelog_generator --latest --output latest.md
+```
+
+The longer form remains available and works with v1.24.x defaults.
 
 ```sh
 github_changelog_generator --last-tags 1 --no-unreleased --base "" --output latest.md
@@ -210,7 +218,8 @@ Set `config.config_file = "release.conf"` to select another file or
 Save the existing entries as a UTF-8 file named `HISTORY.md`. The generator
 automatically appends that file after the new entries. For files that are
 not valid UTF-8, it tries Ruby's default external encoding and converts the
-notes to UTF-8. Use `--base` to select another file or `--base ""` to skip it.
+notes to UTF-8. Use `--base` to select another file.
+Use `--no-base` (planned for v1.25.0) or `--base ""` to skip it.
 For example, if the last handwritten release was `v1.0.0`, run
 
 ```sh
