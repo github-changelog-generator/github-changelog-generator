@@ -39,7 +39,7 @@ module GitHubChangelogGenerator
       headings = ["Repository and files", "Releases and tags", "Issues and pull requests", "Sections and labels",
                   "Markdown formatting", "Fetching and caching", "GitHub Enterprise and tools"]
       expect(full.lines.map(&:chomp) & headings).to eq(headings)
-      expect(full).to include("--bugs-label", "--bug-labels", "--[no-]incremental", "--ssl-ca-file", "SSL_CA_FILE")
+      expect(full).to include("--date-offset OFFSET", "--bugs-label", "--bug-labels", "--[no-]incremental", "--ssl-ca-file", "SSL_CA_FILE")
       switches = full.scan(/^ +(?:-\w, )?--(?:\[no-\])?([a-z-]+)/).flatten
       expect(switches.size).to be >= 76
       expect(switches.uniq).to eq(switches)

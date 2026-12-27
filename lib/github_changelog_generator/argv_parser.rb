@@ -220,7 +220,7 @@ module GitHubChangelogGenerator
       opts.on("--header-label TEXT", "Document heading (default # Changelog).") do |v|
         options[:header] = v
       end
-      opts.on("--unreleased-label TEXT", "Pending changes heading (default", "Unreleased).") do |v|
+      opts.on("--unreleased-label TEXT", "Pending heading (default Unreleased).") do |v|
         options[:unreleased_label] = v
       end
       opts.on("--front-matter JSON", "Convert JSON to YAML front matter.") do |v|
@@ -233,7 +233,7 @@ module GitHubChangelogGenerator
       opts.on("-f", "--date-format FORMAT", "Date format (default %Y-%m-%d).") do |last|
         options[:date_format] = last
       end
-      opts.on("--date-offset OFFSET", "Display dates at a fixed UTC offset, e.g.", "--date-offset=-08:00.") do |offset|
+      opts.on("--date-offset OFFSET", "Display dates at a fixed UTC offset,", "for example -08:00 or +05:30.") do |offset|
         options[:date_offset] = offset
       end
       opts.on("--[no-]compare-link", "Link to the full comparison (default on).") do |v|
