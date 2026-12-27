@@ -132,6 +132,13 @@ module GitHubChangelogGenerator
       expect(generate("--header-label", header)).to start_with("#{header}\n\n## [v2]")
     end
 
+    it "accepts UTF-8 header bytes passed by an ASCII-locale shell without a base" do
+      header = "# Änderungen"
+      argument = header.b.freeze
+      expect(generate("--header-label", argument)).to start_with("#{header}\n\n## [v2]")
+      expect(argument.encoding).to eq(Encoding::BINARY)
+    end
+
     context "when reusing a generated base file" do
       def with_base(text, *flags)
         Tempfile.create do |file|
@@ -156,6 +163,12 @@ module GitHubChangelogGenerator
         output = with_base("#{wrapped}\n \t\r\n\r\n")
         expect(output).to eq(wrapped)
         expect(with_base(output)).to eq(wrapped)
+      end
+
+      it "recognizes a binary UTF-8 header when regenerating a base" do
+        header = "# Änderungen"
+        base = wrapped.sub("# Changelog", header)
+        expect(with_base(base, "--header-label", header.b)).to eq(base)
       end
 
       context "with a Windows-1252 locale" do

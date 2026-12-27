@@ -199,7 +199,14 @@ module GitHubChangelogGenerator
     # encoding after Reader has converted the base file to UTF-8.
     def template_text(key)
       value = @options[key]
-      value.encode(Encoding::UTF_8) if value
+      return unless value
+
+      # Under LC_ALL=C, Ruby may tag UTF-8 arguments as binary or US-ASCII.
+      if [Encoding::BINARY, Encoding::US_ASCII].include?(value.encoding)
+        utf8 = value.dup.force_encoding(Encoding::UTF_8)
+        return utf8 if utf8.valid_encoding?
+      end
+      value.encode(Encoding::UTF_8)
     end
 
     # Strip only the generated wrapper around a base file. The same strings
