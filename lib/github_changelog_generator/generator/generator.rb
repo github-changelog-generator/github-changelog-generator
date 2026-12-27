@@ -75,13 +75,21 @@ module GitHubChangelogGenerator
     # Check the effective options once, after CLI, configuration or Rake overrides.
     def warn_about_ignored_options
       warn "Warning: --exclude-tags overrides --exclude-tags-regex." if options[:exclude_tags] && options[:exclude_tags_regex]
-      warn "Warning: --configure-sections overrides --add-sections." if options.configure_sections? && options.add_sections?
+      warn "Warning: --configure-sections overrides --add-sections." if conflicting_section_rules?
 
       if options[:unreleased_only]
         warn "Warning: --unreleased-only overrides --no-unreleased." if options[:unreleased] == false
         warn "Warning: --unreleased-only ignores --last-tags." if options[:last_tags]
       elsif !options[:unreleased] && options[:future_release]
         warn "Warning: --no-unreleased ignores --future-release."
+      end
+    end
+
+    # An ignored setting may be false in a project file or Rake task.
+    def conflicting_section_rules?
+      %i[configure_sections add_sections].all? do |key|
+        rules = options[key]
+        (rules.is_a?(String) || rules.is_a?(Hash)) && !rules.empty?
       end
     end
 

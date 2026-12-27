@@ -101,7 +101,7 @@ module GitHubChangelogGenerator
         opts.on("--unreleased-only", "Generate only pending changes. Base", "history is still appended.") do |v|
           options[:unreleased_only] = v
         end
-        opts.on("--future-release VERSION", "Name the upcoming release and include it", "even when empty.") do |future_release|
+        opts.on("--future-release VERSION", "Name the upcoming release, even if empty.", "Hidden by --no-unreleased except", "with --unreleased-only.") do |future_release|
           options[:future_release] = future_release
         end
         opts.on("--release-branch BRANCH", "Use BRANCH for commit and PR matching.", "Tags from other branches may appear.") do |release_branch|
