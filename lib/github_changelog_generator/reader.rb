@@ -85,7 +85,7 @@ module GitHubChangelogGenerator
     # Ruby's default external encoding, which was used before v1.24.
     def self.read_text(file_path)
       text = File.read(file_path, encoding: "UTF-8")
-      return text if text.valid_encoding?
+      return text.delete_prefix("\uFEFF") if text.valid_encoding?
 
       text.force_encoding(Encoding.default_external)
       raise ArgumentError, "Invalid base file encoding (expected UTF-8 or #{text.encoding})" unless text.valid_encoding?

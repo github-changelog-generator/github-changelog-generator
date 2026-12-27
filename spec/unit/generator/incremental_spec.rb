@@ -132,6 +132,73 @@ module GitHubChangelogGenerator
       expect(generate("--header-label", header)).to start_with("#{header}\n\n## [v2]")
     end
 
+    context "when reusing a generated base file" do
+      def with_base(text, *flags)
+        Tempfile.create do |file|
+          file.binmode
+          file.write(text)
+          file.flush
+          generate("--no-unreleased", "--base", file.path, *flags)
+        end
+      end
+
+      let(:notes) { "## [v2]\n\n## Changelog details\n\nSee # Changelog.  \nNext line.\n" }
+      let(:wrapped) { "# Changelog\n\n#{notes}\n\n#{Generator::CREDIT_LINE}" }
+
+      it "removes a UTF-8 BOM and blank lines before the old heading only" do
+        ["\uFEFF", "\n", "\uFEFF\r\n \t\n"].each do |prefix|
+          expect(with_base(prefix + wrapped)).to eq(wrapped)
+        end
+        expect(with_base("\uFEFF#{notes}")).to eq(wrapped)
+      end
+
+      it "keeps a single credit after repeated generation with trailing blank lines" do
+        output = with_base("#{wrapped}\n \t\r\n\r\n")
+        expect(output).to eq(wrapped)
+        expect(with_base(output)).to eq(wrapped)
+      end
+
+      context "with a Windows-1252 locale" do
+        let(:legacy) { Encoding.find("Windows-1252") }
+        let(:header) { "# Änderungen" }
+        let(:history) { "#{header}\n\n## [v2]\n\nCafé costs €2.\n" }
+
+        around do |example|
+          original = Encoding.default_external
+          Encoding.default_external = legacy
+          example.run
+        ensure
+          Encoding.default_external = original
+        end
+
+        it "matches and reinserts a legacy CLI header with both legacy and UTF-8 history" do
+          flags = ["--header-label", header.encode(legacy)]
+          output = with_base(history.encode(legacy), *flags)
+          expect(output.encoding).to eq(Encoding::UTF_8)
+          expect(output).to eq("#{history}\n\n#{Generator::CREDIT_LINE}")
+          expect(with_base(output, *flags)).to eq(output)
+        end
+
+        it "inserts a legacy header above newly generated entries without changing manual notes" do
+          output = with_base("## [v1]\n\nCafé.\n".encode(legacy), "--header-label", header.encode(legacy))
+          expect(output).to start_with("#{header}\n\n## [v2]")
+          expect(output).to include("## [v1]\n\nCafé.\n")
+        end
+
+        it "uses the same encoding for configured front matter, header and base" do
+          Tempfile.create do |config|
+            config.binmode
+            config.write("front-matter=Résumé\nheader-label=#{header}\n".encode(legacy))
+            config.flush
+            text = "Résumé#{history}"
+            output = with_base(text.encode(legacy), "--config-file", config.path)
+            expect(output).to eq("#{text}\n\n#{Generator::CREDIT_LINE}")
+            expect(with_base("\uFEFF\n#{output}", "--config-file", config.path)).to eq(output)
+          end
+        end
+      end
+    end
+
     it "keeps older issues without a lower bound" do
       generate("--incremental")
       expect(requested.last).to eq([1, 2, 3, 4, 7])
