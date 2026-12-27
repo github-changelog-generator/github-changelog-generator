@@ -117,8 +117,12 @@ workspace for a later step to review or upload as an artifact.
 
 ## Configuration
 
-Run `github_changelog_generator --help` for all options. Put project defaults in
-`.github_changelog_generator` in the working directory. Command-line options take precedence.
+For v1.25.0, use `github_changelog_generator --help` for examples and common
+options. Use `github_changelog_generator --help-all` for the full list grouped
+by topic. On earlier versions, `--help` lists all options.
+
+Put project defaults in `.github_changelog_generator` in the working directory.
+Command-line options take precedence.
 
 ```ini
 unreleased=false

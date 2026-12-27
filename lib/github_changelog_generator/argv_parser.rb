@@ -14,26 +14,50 @@ module GitHubChangelogGenerator
     def parse!(argv)
       parser.parse(argv)
     rescue OptionParser::ParseError => e
-      warn [e, parser].join("\n")
-      Kernel.abort
+      warn e.message
+      Kernel.abort("Run github_changelog_generator --help for examples or --help-all for all options.")
     end
+
+    SHORT_HELP = <<~HELP
+      Usage: github_changelog_generator [options]
+      Uses your Git remote. By default, generation overwrites CHANGELOG.md.
+      Set CHANGELOG_GITHUB_TOKEN for authentication.
+
+      Examples
+        github_changelog_generator -o preview.md
+        github_changelog_generator --last-tags 1 --no-unreleased -b "" -o latest.md
+      Repository and files
+        -u, --user OWNER          GitHub user or organization
+        -p, --project REPO        Repository name
+        -o, --output FILE         Write Markdown to FILE
+        -b, --base FILE           Append HISTORY.md by default. Use "" to skip it.
+      Releases and tags
+            --since-tag TAG       Start after TAG
+            --last-tags N         Show N tagged releases plus any pending changes
+            --no-unreleased       Omit pending changes
+            --unreleased-only     Generate only pending changes, then append the base
+            --future-release VER  Name the upcoming release
+      Issues and pull requests
+            --no-issues           Keep release summaries and merged PRs
+            --no-pull-requests    Omit merged PRs
+            --exclude-labels LIST Replace excluded labels with a comma-separated list
+
+      Project defaults in .github_changelog_generator  |  All options with --help-all
+    HELP
 
     def parser
       @parser ||= OptionParser.new do |opts| # rubocop:disable Metrics/BlockLength
         opts.banner = "Usage: github_changelog_generator [options]"
-        opts.on("-u", "--user USER", "Username of the owner of the target GitHub repo OR the namespace of target GitHub repo if owned by an organization. Defaults to the current git remote owner when available.") do |last|
+        opts.separator "Use -h for examples. LIST values are comma-separated."
+        opts.separator ""
+        opts.separator "Repository and files"
+        opts.on("-u", "--user OWNER", "Owner or organization from Git remote.") do |last|
           options[:user] = last
         end
-        opts.on("-p", "--project PROJECT", "Name of project on GitHub. Defaults to the current git remote repository when available.") do |last|
+        opts.on("-p", "--project REPO", "Repository name from Git remote.") do |last|
           options[:project] = last
         end
-        opts.on("-t", "--token TOKEN", "To make more than 60 requests per hour your GitHub token is required. You can generate it at: https://github.com/settings/tokens/new") do |last|
-          options[:token] = last
-        end
-        opts.on("-f", "--date-format FORMAT", "Date format. Default is %Y-%m-%d.") do |last|
-          options[:date_format] = last
-        end
-        opts.on("-o", "--output NAME", "Output file. To print to STDOUT instead, use blank as path. Default is CHANGELOG.md") do |last|
+        opts.on("-o", "--output FILE", "Overwrite FILE (default CHANGELOG.md). Use", "an empty path for standard output.") do |last|
           options[:output] = last
         end
         opts.on("--no-base", "Skip base history and tag inference.") do
@@ -42,86 +66,22 @@ module GitHubChangelogGenerator
         opts.on("-b", "--base FILE", "Append older entries from FILE (default", "HISTORY.md) and infer a starting tag.") do |last|
           options[:base] = last
         end
-        opts.on("--summary-label LABEL", "Set up custom label for the release summary section. Default is \"\".") do |v|
-          options[:summary_prefix] = v
+        opts.on("--config-file FILE", "Read settings from FILE instead of", ".github_changelog_generator.") do |config_file|
+          options[:config_file] = config_file
         end
-        opts.on("--breaking-label LABEL", "Set up custom label for the breaking changes section. Default is \"**Breaking changes:**\".") do |v|
-          options[:breaking_prefix] = v
+        opts.on("-t", "--token TOKEN", "Prefer the CHANGELOG_GITHUB_TOKEN", "environment variable.") do |last|
+          options[:token] = last
         end
-        opts.on("--enhancement-label LABEL", "Set up custom label for enhancements section. Default is \"**Implemented enhancements:**\".") do |v|
-          options[:enhancement_prefix] = v
+
+        opts.separator ""
+        opts.separator "Releases and tags"
+        opts.on("--since-tag TAG", "Start after TAG, excluding TAG itself.") do |v|
+          options[:since_tag] = v
         end
-        opts.on("--bugs-label LABEL", "Set up custom label for bug-fixes section. Default is \"**Fixed bugs:**\".") do |v|
-          options[:bug_prefix] = v
+        opts.on("--due-tag TAG", "End before TAG, excluding TAG itself.") do |v|
+          options[:due_tag] = v
         end
-        opts.on("--deprecated-label LABEL", "Set up custom label for the deprecated changes section. Default is \"**Deprecated:**\".") do |v|
-          options[:deprecated_prefix] = v
-        end
-        opts.on("--removed-label LABEL", "Set up custom label for the removed changes section. Default is \"**Removed:**\".") do |v|
-          options[:removed_prefix] = v
-        end
-        opts.on("--security-label LABEL", "Set up custom label for the security changes section. Default is \"**Security fixes:**\".") do |v|
-          options[:security_prefix] = v
-        end
-        opts.on("--issues-label LABEL", "Set up custom label for closed-issues section. Default is \"**Closed issues:**\".") do |v|
-          options[:issue_prefix] = v
-        end
-        opts.on("--header-label LABEL", "Set up custom header label. Default is \"# Changelog\".") do |v|
-          options[:header] = v
-        end
-        opts.on("--configure-sections HASH, STRING", "Define your own set of sections which overrides all default sections.") do |v|
-          options[:configure_sections] = v
-        end
-        opts.on("--add-sections HASH, STRING", "Add new sections but keep the default sections.") do |v|
-          options[:add_sections] = v
-        end
-        opts.on("--front-matter JSON", "Add YAML front matter. Formatted as JSON because it's easier to add on the command line.") do |v|
-          require "yaml"
-          options[:frontmatter] = "#{JSON.parse(v).to_yaml}---\n"
-        end
-        opts.on("--pr-label LABEL", "Set up custom label for pull requests section. Default is \"**Merged pull requests:**\".") do |v|
-          options[:merge_prefix] = v
-        end
-        opts.on("--[no-]issues", "Include closed issues outside the release summary. Default is true.") do |v|
-          options[:issues] = v
-        end
-        opts.on("--[no-]issues-wo-labels", "Include closed issues without labels in changelog. Default is true.") do |v|
-          options[:add_issues_wo_labels] = v
-        end
-        opts.on("--[no-]pr-wo-labels", "Include pull requests without labels in changelog. Default is true.") do |v|
-          options[:add_pr_wo_labels] = v
-        end
-        opts.on("--[no-]pull-requests", "Include pull-requests in changelog. Default is true.") do |v|
-          options[:pulls] = v
-        end
-        opts.on("--[no-]filter-by-milestone", "Use milestone to detect when issue was resolved. Default is true.") do |last|
-          options[:filter_issues_by_milestone] = last
-        end
-        opts.on("--[no-]issues-of-open-milestones", "Include issues of open milestones. Default is true.") do |v|
-          options[:issues_of_open_milestones] = v
-        end
-        opts.on("--[no-]author", "Add author of pull request at the end. Default is true.") do |author|
-          options[:author] = author
-        end
-        opts.on("--usernames-as-github-logins", "Use GitHub tags instead of Markdown links for the author of an issue or pull-request.") do |v|
-          options[:usernames_as_github_logins] = v
-        end
-        opts.on("--date-offset OFFSET", "Display dates with a fixed UTC offset, e.g. --date-offset=-08:00.") do |offset|
-          options[:date_offset] = offset
-        end
-        opts.on("--[no-]issue-line-date", "Prefix each issue or PR with its closing or merge date.") do |value|
-          options[:issue_line_date] = value
-        end
-        opts.on("--[no-]issue-links", "Link issue and PR numbers. Default is true.") do |value|
-          options[:issue_links] = value
-        end
-        opts.on("--exclude-pr-authors x,y,z", Array, "Skip pull requests by these GitHub logins.") do |logins|
-          options[:exclude_pr_authors] = logins
-        end
-        opts.on("--[no-]sort-prs-by-merge-date", "Show the most recently merged PRs first within each section.") do |value|
-          options[:sort_prs_by_merge_date] = value
-        end
-        opts.on("--last-tags N", "Show only the latest N tagged releases. Unreleased is separate.") do |count|
+        opts.on("--last-tags N", "Show the last N tagged releases. Pending", "changes and base history are separate.") do |count|
           options[:last_tags] = count
         end
         # Preserve the unambiguous prefixes accepted before --latest was added.
@@ -135,137 +95,245 @@ module GitHubChangelogGenerator
         opts.on("--[no-]skip-empty-releases", "Skip empty tags before counting releases.") do |value|
           options[:skip_empty_releases] = value
         end
-        opts.on("--unreleased-only", "Generate log from unreleased closed issues only.") do |v|
-          options[:unreleased_only] = v
-        end
-        opts.on("--[no-]unreleased", "Add to log unreleased closed issues. Default is true.") do |v|
+        opts.on("--[no-]unreleased", "Include pending changes (default on).") do |v|
           options[:unreleased] = v
         end
-        opts.on("--unreleased-label LABEL", "Set up custom label for unreleased closed issues section. Default is \"**Unreleased:**\".") do |v|
-          options[:unreleased_label] = v
+        opts.on("--unreleased-only", "Generate only pending changes. Base", "history is still appended.") do |v|
+          options[:unreleased_only] = v
         end
-        opts.on("--[no-]compare-link", "Include compare link (Full Changelog) between older version and newer version. Default is true.") do |v|
-          options[:compare_link] = v
-        end
-        opts.on("--include-labels  x,y,z", Array, "Of the labeled issues, only include the ones with the specified labels.") do |list|
-          options[:include_labels] = list
-        end
-        opts.on("--[no-]exclude-converted-issues", "Skip likely issue-to-discussion conversions using the Discussions API.") do |value|
-          options[:exclude_converted_issues] = value
-        end
-        opts.on("--exclude-labels  x,y,z", Array, "Issues with the specified labels will be excluded from changelog. Default is 'duplicate,question,invalid,wontfix'.") do |list|
-          options[:exclude_labels] = list
-        end
-        opts.on("--summary-labels x,y,z", Array, 'Issues with these labels will be added to a new section, called "Release Summary". The section display only body of issues. Default is \'release-summary,summary\'.') do |list|
-          options[:summary_labels] = list
-        end
-        opts.on("--breaking-labels x,y,z", Array, 'Issues with these labels will be added to a new section, called "Breaking changes". Default is \'backwards-incompatible,breaking\'.') do |list|
-          options[:breaking_labels] = list
-        end
-        opts.on("--enhancement-labels  x,y,z", Array, 'Issues with the specified labels will be added to "Implemented enhancements" section. Default is \'enhancement,Enhancement\'.') do |list|
-          options[:enhancement_labels] = list
-        end
-        opts.on("--bug-labels  x,y,z", Array, 'Issues with the specified labels will be added to "Fixed bugs" section. Default is \'bug,Bug\'.') do |list|
-          options[:bug_labels] = list
-        end
-        opts.on("--deprecated-labels x,y,z", Array, 'Issues with the specified labels will be added to a section called "Deprecated". Default is \'deprecated,Deprecated\'.') do |list|
-          options[:deprecated_labels] = list
-        end
-        opts.on("--removed-labels x,y,z", Array, 'Issues with the specified labels will be added to a section called "Removed". Default is \'removed,Removed\'.') do |list|
-          options[:removed_labels] = list
-        end
-        opts.on("--security-labels x,y,z", Array, 'Issues with the specified labels will be added to a section called "Security fixes". Default is \'security,Security\'.') do |list|
-          options[:security_labels] = list
-        end
-        opts.on("--issue-line-labels x,y,z", Array, 'The specified labels will be shown in brackets next to each matching issue. Use "ALL" to show all labels. Default is [].') do |list|
-          options[:issue_line_labels] = list
-        end
-        opts.on("--[no-]issue-line-body", "Include the first line of issue and pull request descriptions. Default is false.") do |value|
-          options[:issue_line_body] = value
-        end
-        opts.on("--include-tags-regex REGEX", "Apply a regular expression on tag names so that they can be included, for example: --include-tags-regex \".*\+\d{1,}\".") do |last|
-          options[:include_tags_regex] = last
-        end
-        opts.on("--exclude-tags  x,y,z", Array, "Changelog will exclude specified tags") do |list|
-          options[:exclude_tags] = list
-        end
-        opts.on("--exclude-tags-regex REGEX", "Apply a regular expression on tag names so that they can be excluded, for example: --exclude-tags-regex \".*\+\d{1,}\".") do |last|
-          options[:exclude_tags_regex] = last
-        end
-        opts.on("--since-tag  x", "Changelog will start after specified tag.") do |v|
-          options[:since_tag] = v
-        end
-        opts.on("--[no-]incremental", "Skip older event requests using --since-tag or the base changelog.") do |value|
-          options[:incremental] = value
-        end
-        opts.on("--due-tag  x", "Changelog will end before specified tag.") do |v|
-          options[:due_tag] = v
-        end
-        opts.on("--since-commit  x", "Fetch only commits after this time. eg. \"2017-01-01 10:00:00\"") do |v|
-          options[:since_commit] = v
-        end
-        opts.on("--max-issues NUMBER", Integer, "Maximum number of issues to fetch from GitHub. Default is unlimited.") do |max|
-          options[:max_issues] = max
-        end
-        opts.on("--release-url URL", "The URL to point to for release links, in printf format (with the tag as variable).") do |url|
-          options[:release_url] = url
-        end
-        opts.on("--github-site URL", "The Enterprise GitHub site where your project is hosted.") do |last|
-          options[:github_site] = last
-        end
-        opts.on("--github-api URL", "The enterprise endpoint to use for your GitHub API.") do |last|
-          options[:github_endpoint] = last
-        end
-        opts.on("--simple-list", "Create a simple list from issues and pull requests. Default is false.") do |v|
-          options[:simple_list] = v
-        end
-        opts.on("--future-release RELEASE-VERSION", "Name the upcoming release and include it even when there are no closed issues or merged PRs.") do |future_release|
+        opts.on("--future-release VERSION", "Name the upcoming release and include it", "even when empty.") do |future_release|
           options[:future_release] = future_release
         end
-        opts.on("--release-branch RELEASE-BRANCH", "Limit pull requests to the release branch, such as master or release.") do |release_branch|
+        opts.on("--release-branch BRANCH", "Use BRANCH for commit and PR matching.", "Tags from other branches may appear.") do |release_branch|
           options[:release_branch] = release_branch
         end
-        opts.on("--[no-]http-cache", "Use HTTP Cache to cache GitHub API requests (useful for large repos). Default is true.") do |http_cache|
-          options[:http_cache] = http_cache
+        opts.on("--include-tags-regex REGEX", "Select matching tags before exclusions.") do |last|
+          options[:include_tags_regex] = last
         end
-        opts.on("--commit-cache DIR", "Cache individual GitHub commit lookups by SHA between runs.") do |dir|
-          options[:commit_cache] = dir
+        opts.on("--exclude-tags LIST", Array, "Exclude exact tag names. Takes precedence", "over the exclusion regex.") do |list|
+          options[:exclude_tags] = list
         end
-        opts.on("--cache-file CACHE-FILE", "Filename to use for cache. Default is github-changelog-http-cache in a temporary directory.") do |cache_file|
-          options[:cache_file] = cache_file
+        opts.on("--exclude-tags-regex REGEX", "Exclude matching tag names.") do |last|
+          options[:exclude_tags_regex] = last
         end
-        opts.on("--cache-log CACHE-LOG", "Filename to use for cache log. Default is github-changelog-logger.log in a temporary directory.") do |cache_log|
-          options[:cache_log] = cache_log
-        end
-        opts.on("--config-file CONFIG-FILE", "Path to configuration file. Default is .github_changelog_generator.") do |config_file|
-          options[:config_file] = config_file
-        end
-        opts.on("--ssl-ca-file PATH", "Path to cacert.pem file. Default is a bundled lib/github_changelog_generator/ssl_certs/cacert.pem. Respects SSL_CA_PATH.") do |ssl_ca_file|
-          options[:ssl_ca_file] = ssl_ca_file
-        end
-        opts.on("--require x,y,z", Array, "Path to Ruby file(s) to require before generating changelog.") do |paths|
-          options[:require] = paths
-        end
-        opts.on("--[no-]verbose", "Run verbosely. Default is true.") do |v|
-          options[:verbose] = v
-        end
-        opts.on("--contributors-on-own-line", "Place contributors on their own line in italics. Default is false.") do |v|
-          options[:contributors_on_own_line] = v
-        end
-        opts.on("-v", "--version", "Print version number.") do |_v|
-          puts "Version: #{GitHubChangelogGenerator::VERSION}"
-          exit
-        end
-        opts.on("-h", "--help", "Displays Help.") do
-          puts opts
-          exit
-        end
+
+        content_options(opts)
+        section_options(opts)
+        formatting_options(opts)
+        fetching_options(opts)
+        tool_options(opts)
       end
     end
 
-    class << self
-      def banner
-        new.parser.banner
+    def self.banner
+      new.parser.banner
+    end
+
+    private
+
+    def content_options(opts)
+      opts.separator ""
+      opts.separator "Issues and pull requests"
+      opts.on("--[no-]issues", "Include closed issues outside the release", "summary (default on).") do |v|
+        options[:issues] = v
+      end
+      opts.on("--[no-]pull-requests", "Include merged PRs (default on).") do |v|
+        options[:pulls] = v
+      end
+      opts.on("--include-labels LIST", Array, "Filter labeled issues and PRs. Unlabeled", "entries are kept by default.") do |list|
+        options[:include_labels] = list
+      end
+      opts.on("--exclude-labels LIST", Array, "Replace excluded labels for both issues", "and PRs. See the manual for defaults.") do |list|
+        options[:exclude_labels] = list
+      end
+      opts.on("--[no-]issues-wo-labels", "Include unlabeled issues (default on).") do |v|
+        options[:add_issues_wo_labels] = v
+      end
+      opts.on("--[no-]pr-wo-labels", "Include unlabeled PRs (default on).") do |v|
+        options[:add_pr_wo_labels] = v
+      end
+      opts.on("--exclude-pr-authors LIST", Array, "Exclude PRs by login, ignoring case.") do |logins|
+        options[:exclude_pr_authors] = logins
+      end
+      opts.on("--[no-]exclude-converted-issues", "Check for conversions to discussions.", "Requires extra API requests.") do |value|
+        options[:exclude_converted_issues] = value
+      end
+      opts.on("--[no-]filter-by-milestone", "Match milestones to tags (default on).") do |last|
+        options[:filter_issues_by_milestone] = last
+      end
+      opts.on("--[no-]issues-of-open-milestones", "Keep issues in open milestones when", "filtering by milestone (default on).") do |v|
+        options[:issues_of_open_milestones] = v
+      end
+    end
+
+    def section_options(opts)
+      opts.separator ""
+      opts.separator "Sections and labels"
+      opts.on("--add-sections JSON", "Append rules after the built-in sections.") do |v|
+        options[:add_sections] = v
+      end
+      opts.on("--configure-sections JSON", "Replace the built-in section rules.") do |v|
+        options[:configure_sections] = v
+      end
+      opts.on("--summary-label TEXT", "Release summary heading (default empty).") do |v|
+        options[:summary_prefix] = v
+      end
+      opts.on("--summary-labels LIST", Array, "Labels for release summary bodies.") do |list|
+        options[:summary_labels] = list
+      end
+      opts.on("--breaking-label TEXT", "Breaking changes heading.") do |v|
+        options[:breaking_prefix] = v
+      end
+      opts.on("--breaking-labels LIST", Array, "Labels for breaking changes.") do |list|
+        options[:breaking_labels] = list
+      end
+      opts.on("--enhancement-label TEXT", "Enhancements heading.") do |v|
+        options[:enhancement_prefix] = v
+      end
+      opts.on("--enhancement-labels LIST", Array, "Labels for enhancements.") do |list|
+        options[:enhancement_labels] = list
+      end
+      opts.on("--bugs-label TEXT", "Bug fixes heading.") do |v|
+        options[:bug_prefix] = v
+      end
+      opts.on("--bug-labels LIST", Array, "Labels for bug fixes.") do |list|
+        options[:bug_labels] = list
+      end
+      opts.on("--deprecated-label TEXT", "Deprecations heading.") do |v|
+        options[:deprecated_prefix] = v
+      end
+      opts.on("--deprecated-labels LIST", Array, "Labels for deprecations.") do |list|
+        options[:deprecated_labels] = list
+      end
+      opts.on("--removed-label TEXT", "Removals heading.") do |v|
+        options[:removed_prefix] = v
+      end
+      opts.on("--removed-labels LIST", Array, "Labels for removals.") do |list|
+        options[:removed_labels] = list
+      end
+      opts.on("--security-label TEXT", "Security fixes heading.") do |v|
+        options[:security_prefix] = v
+      end
+      opts.on("--security-labels LIST", Array, "Labels for security fixes.") do |list|
+        options[:security_labels] = list
+      end
+      opts.on("--issues-label TEXT", "Heading for other closed issues.") do |v|
+        options[:issue_prefix] = v
+      end
+      opts.on("--pr-label TEXT", "Heading for other merged PRs.") do |v|
+        options[:merge_prefix] = v
+      end
+    end
+
+    def formatting_options(opts)
+      opts.separator ""
+      opts.separator "Markdown formatting"
+      opts.on("--header-label TEXT", "Document heading (default # Changelog).") do |v|
+        options[:header] = v
+      end
+      opts.on("--unreleased-label TEXT", "Pending heading (default Unreleased).") do |v|
+        options[:unreleased_label] = v
+      end
+      opts.on("--front-matter JSON", "Convert JSON to YAML front matter.") do |v|
+        require "yaml"
+        options[:frontmatter] = "#{JSON.parse(v).to_yaml}---\n"
+      end
+      opts.on("--simple-list", "Hide section headings within releases.") do |v|
+        options[:simple_list] = v
+      end
+      opts.on("-f", "--date-format FORMAT", "Date format (default %Y-%m-%d).") do |last|
+        options[:date_format] = last
+      end
+      opts.on("--date-offset OFFSET", "Display dates at a fixed UTC offset,", "for example -08:00 or +05:30.") do |offset|
+        options[:date_offset] = offset
+      end
+      opts.on("--[no-]compare-link", "Link to the full comparison (default on).") do |v|
+        options[:compare_link] = v
+      end
+      opts.on("--release-url URL", "Release link template with %s for the tag.") do |url|
+        options[:release_url] = url
+      end
+      opts.on("--[no-]issue-links", "Link issue and PR numbers (default on).") do |value|
+        options[:issue_links] = value
+      end
+      opts.on("--[no-]issue-line-date", "Show issue closing or PR merge dates.") do |value|
+        options[:issue_line_date] = value
+      end
+      opts.on("--[no-]issue-line-body", "Show the first line of each description.") do |value|
+        options[:issue_line_body] = value
+      end
+      opts.on("--issue-line-labels LIST", Array, "Show selected labels or ALL.") do |list|
+        options[:issue_line_labels] = list
+      end
+      opts.on("--[no-]sort-prs-by-merge-date", "Show newest merges first per section.") do |value|
+        options[:sort_prs_by_merge_date] = value
+      end
+      opts.on("--[no-]author", "Credit PR authors (default on).") do |author|
+        options[:author] = author
+      end
+      opts.on("--usernames-as-github-logins", "Show @logins instead of author links.") do |v|
+        options[:usernames_as_github_logins] = v
+      end
+      opts.on("--contributors-on-own-line", "Italicize authors on a separate line.") do |v|
+        options[:contributors_on_own_line] = v
+      end
+    end
+
+    def fetching_options(opts)
+      opts.separator ""
+      opts.separator "Fetching and caching"
+      opts.on("--[no-]incremental", "Skip older event lookups when a starting", "tag is known.") do |value|
+        options[:incremental] = value
+      end
+      opts.on("--since-commit DATETIME", "Fetch commits since this date and time.") do |v|
+        options[:since_commit] = v
+      end
+      opts.on("--max-issues N", Integer, "Stop after the page reaching N issues and", "PRs (default unlimited).") do |max|
+        options[:max_issues] = max
+      end
+      opts.on("--[no-]http-cache", "Cache HTTP responses (default on).") do |http_cache|
+        options[:http_cache] = http_cache
+      end
+      opts.on("--cache-file DIR", "HTTP cache directory.") do |cache_file|
+        options[:cache_file] = cache_file
+      end
+      opts.on("--cache-log FILE", "HTTP cache log file.") do |cache_log|
+        options[:cache_log] = cache_log
+      end
+      opts.on("--commit-cache DIR", "Cache full SHA lookups for up to 24 hours.") do |dir|
+        options[:commit_cache] = dir
+      end
+    end
+
+    def tool_options(opts)
+      opts.separator ""
+      opts.separator "GitHub Enterprise and tools"
+      opts.on("--github-site URL", "GitHub Enterprise web address.") do |last|
+        options[:github_site] = last
+      end
+      opts.on("--github-api URL", "GitHub Enterprise API endpoint.") do |last|
+        options[:github_endpoint] = last
+      end
+      opts.on("--ssl-ca-file PATH", "CA bundle. Overrides SSL_CA_FILE.") do |ssl_ca_file|
+        options[:ssl_ca_file] = ssl_ca_file
+      end
+      opts.on("--require LIST", Array, "Load trusted Ruby files before generation.") do |paths|
+        options[:require] = paths
+      end
+      opts.on("--[no-]verbose", "Print settings and progress (default on).") do |v|
+        options[:verbose] = v
+      end
+      opts.on("-v", "--version", "Print version number.") do |_v|
+        puts "Version: #{GitHubChangelogGenerator::VERSION}"
+        exit
+      end
+      opts.on("-h", "--help", "Show common options and examples.") do
+        puts SHORT_HELP
+        exit
+      end
+      opts.on("--help-all", "List all options by topic.") do
+        puts opts
+        exit
       end
     end
   end
