@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "json"
+
 module GitHubChangelogGenerator
   ParserError = Class.new(StandardError)
 
@@ -66,8 +68,11 @@ module GitHubChangelogGenerator
     KNOWN_INTEGER_KEYS = [:max_issues]
 
     def convert_value(value, option_name)
-      # Keep the literal count (including "1") for validation by the generator.
+      # Preserve numeric tag names and counts such as "1".
       return value if option_name == :last_tags
+      return value if %i[since_tag due_tag future_release].include?(option_name) && %w[0 1].include?(value)
+      return value if %i[summary_label deprecated_label removed_label security_label].include?(option_name)
+      return front_matter(value) if option_name == :front_matter_json
 
       if KNOWN_ARRAY_KEYS.include?(option_name)
         value.split(",")
@@ -82,12 +87,23 @@ module GitHubChangelogGenerator
       end
     end
 
+    # Only the explicit JSON key opts in to conversion. Legacy keys can contain literal JSON.
+    def front_matter(value)
+      require "yaml"
+      "#{JSON.parse(value).to_yaml}---\n"
+    end
+
     IRREGULAR_OPTIONS = {
+      summary_label: :summary_prefix,
+      deprecated_label: :deprecated_prefix,
+      removed_label: :removed_prefix,
+      security_label: :security_prefix,
       bugs_label: :bug_prefix,
       enhancement_label: :enhancement_prefix,
       issues_label: :issue_prefix,
       header_label: :header,
       front_matter: :frontmatter,
+      front_matter_json: :frontmatter,
       pr_label: :merge_prefix,
       breaking_label: :breaking_prefix,
       issues_wo_labels: :add_issues_wo_labels,

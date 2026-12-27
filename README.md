@@ -129,6 +129,16 @@ exclude-labels=duplicate,question,invalid,wontfix,internal
 This example lists published releases only, includes the first line of each
 description and sets the list of labels to exclude.
 
+In v1.25.0, the configuration file also accepts `summary-label`,
+`deprecated-label`, `removed-label` and `security-label`. Existing `-prefix`
+names still work. Set `front-matter-json={"layout":"post"}` to convert JSON to
+YAML just like the CLI option `--front-matter`. The existing configuration keys
+`front-matter` and `frontmatter` keep their previous behavior, including literal JSON.
+
+To load trusted Ruby extensions, pass `--require file1.rb,file2.rb` explicitly
+or set `config.require = ["file1.rb", "file2.rb"]` in the Rake task.
+A project configuration file cannot enable Ruby extensions.
+
 To use a Markdown file as a multiline header, pass its contents as one
 quoted argument in a POSIX shell. Include the title in the file.
 

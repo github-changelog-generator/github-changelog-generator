@@ -115,6 +115,10 @@ module GitHubChangelogGenerator
 
     # Loads the configured Ruby files from the --require option.
     def load_custom_ruby_files
+      # A checkout can supply its own configuration file. Only load code
+      # explicitly requested by the caller through the CLI or a Rake task.
+      raise ArgumentError, "Use --require or a Rake array to load Ruby files. Project files cannot load code." unless self[:require].respond_to?(:each)
+
       self[:require].each { |f| require f }
     end
 
