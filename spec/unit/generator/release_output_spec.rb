@@ -125,6 +125,20 @@ module GitHubChangelogGenerator
       end
     end
 
+    it "keeps configured sections when a project file disables additional sections" do
+      rules = '{"bugs":{"prefix":"Bugs","labels":["bug"]}}'
+      issues.last["labels"] = [{ "name" => "bug" }]
+      Tempfile.create do |file|
+        file.puts("configure-sections=#{rules}", "add-sections=false")
+        file.flush
+        expected = generate("--configure-sections", rules)
+        expect(expected).to include("Bugs", "Change 3")
+        expect do
+          expect(generate("--config-file", file.path)).to eq(expected)
+        end.not_to output.to_stderr
+      end
+    end
+
     it "stays quiet for compatible options and defaults" do
       expect do
         generate

@@ -277,7 +277,7 @@ Automatically generate changelog from your tags, issues, labels and pull request
 
   --future-release RELEASE-VERSION
 
-  Name the upcoming release and show it even when empty.
+  Name the upcoming release and show it even when empty. The `--no-unreleased` flag hides it unless `--unreleased-only` is also set.
 
   --release-branch RELEASE-BRANCH
 
