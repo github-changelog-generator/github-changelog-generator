@@ -71,7 +71,8 @@ module GitHubChangelogGenerator
       # Preserve numeric tag names and counts such as "1".
       return value if option_name == :last_tags
       return value if %i[since_tag due_tag future_release].include?(option_name) && %w[0 1].include?(value)
-      return front_matter(value) if option_name == :front_matter && value.lstrip.start_with?("{")
+      return value if %i[summary_label deprecated_label removed_label security_label].include?(option_name)
+      return front_matter(value) if option_name == :front_matter_json
 
       if KNOWN_ARRAY_KEYS.include?(option_name)
         value.split(",")
@@ -86,13 +87,10 @@ module GitHubChangelogGenerator
       end
     end
 
-    # Accept JSON objects like --front-matter. Keep legacy literal text,
-    # including templates starting with a brace, and the raw frontmatter key.
+    # Only the explicit JSON key opts in to conversion. Legacy keys can contain literal JSON.
     def front_matter(value)
       require "yaml"
       "#{JSON.parse(value).to_yaml}---\n"
-    rescue JSON::ParserError
-      value
     end
 
     IRREGULAR_OPTIONS = {
@@ -105,6 +103,7 @@ module GitHubChangelogGenerator
       issues_label: :issue_prefix,
       header_label: :header,
       front_matter: :frontmatter,
+      front_matter_json: :frontmatter,
       pr_label: :merge_prefix,
       breaking_label: :breaking_prefix,
       issues_wo_labels: :add_issues_wo_labels,

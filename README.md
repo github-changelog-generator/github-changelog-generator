@@ -123,8 +123,9 @@ description and sets the list of labels to exclude.
 
 In v1.25.0, the configuration file also accepts `summary-label`,
 `deprecated-label`, `removed-label` and `security-label`. Existing `-prefix`
-names still work. Use a JSON object with `front-matter` to generate YAML,
-or `frontmatter` to keep a literal JSON string. Plain text remains literal.
+names still work. Set `front-matter-json={"layout":"post"}` to convert JSON to
+YAML just like the CLI option `--front-matter`. The existing configuration keys
+`front-matter` and `frontmatter` keep their previous behavior, including literal JSON.
 
 To load trusted Ruby extensions, pass `--require file1.rb,file2.rb` explicitly
 or set `config.require = ["file1.rb", "file2.rb"]` in the Rake task.

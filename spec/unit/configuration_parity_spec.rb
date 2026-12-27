@@ -12,6 +12,7 @@ module GitHubChangelogGenerator
       %w[summary deprecated removed security].each do |name|
         key = :"#{name}_prefix"
         expect(from_file("#{name}-label=Heading")[key]).to eq("Heading")
+        expect(from_file("#{name}-label=1")[key]).to eq("1")
         expect(from_file("#{name}_prefix=Legacy")[key]).to eq("Legacy")
       end
     end
@@ -25,7 +26,10 @@ module GitHubChangelogGenerator
       json = '{"layout":"post","published":false}'
       cli = {}
       ArgvParser.new(cli).parse!(["--front-matter", json])
-      expect(from_file("front-matter=#{json}")[:frontmatter]).to eq(cli[:frontmatter])
+      expect(from_file("front-matter-json=#{json}")[:frontmatter]).to eq(cli[:frontmatter])
+      expect(from_file("front-matter=#{json}")[:frontmatter]).to eq(json)
+      expect(from_file("front_matter=#{json}")[:frontmatter]).to eq(json)
+      expect { from_file("front-matter-json={bad}") }.to raise_error(ParserError, /line #1/)
       expect(from_file("frontmatter=#{json}")[:frontmatter]).to eq(json)
       expect(from_file("front-matter={literal}")[:frontmatter]).to eq("{literal}")
       expect(from_file("front-matter=Résumé")[:frontmatter]).to eq("Résumé")
