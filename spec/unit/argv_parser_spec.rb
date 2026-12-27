@@ -19,7 +19,7 @@ module GitHubChangelogGenerator
       expect(help("-h")).to eq(short)
       expect(short.lines.size).to be <= 24
       expect(short.lines.map { |line| line.chomp.size }.max).to be <= 80
-      expect(short).to include("--help-all", "CHANGELOG_GITHUB_TOKEN", "CHANGELOG.md", "--since-tag", "--output")
+      expect(short).to include("--help-all", "CHANGELOG_GITHUB_TOKEN", "CHANGELOG.md", "--since-tag", "--latest", "--output")
       expect(short).not_to include("--ssl-ca-file", "--configure-sections")
     end
 

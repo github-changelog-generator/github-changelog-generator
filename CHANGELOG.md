@@ -1,5 +1,14 @@
 # Changelog
 
+## [v1.25.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.25.0) (2026-12-27)
+
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.24.1...v1.25.0)
+
+- Run `github_changelog_generator --latest -o latest.md` to write notes for the latest selected tag. This skips pending changes and base history, even with `unreleased-only` in your project file. Later flags can override the shortcut. Use `--no-base` on its own to skip both the base file and its inferred starting tag. The existing `--base ""` form still works. [#1111](https://github.com/github-changelog-generator/github-changelog-generator/pull/1111)
+- Use `-h` or `--help` for examples and common options. For the full reference, including in scripts that read help output, switch to `--help-all`. Options are grouped by topic, with section headings next to their label lists. [#1113](https://github.com/github-changelog-generator/github-changelog-generator/pull/1113)
+- Conflicting tag exclusions, section rules and release selections now produce warnings on standard error. The same settings still take precedence. [#1110](https://github.com/github-changelog-generator/github-changelog-generator/pull/1110)
+- Project files now accept `summary-label`, `deprecated-label`, `removed-label` and `security-label` alongside the original prefix keys. Numeric tag names `0` and `1` stay strings. Use `front-matter-json` to convert JSON to YAML while existing front matter keys keep their previous behavior. Rake exposes the remaining generator settings, and the manual covers all CLI options. [#1112](https://github.com/github-changelog-generator/github-changelog-generator/pull/1112)
+
 ## [v1.24.1](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.24.1) (2026-12-27)
 
 [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.24.0...v1.24.1)

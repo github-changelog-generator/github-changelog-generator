@@ -71,7 +71,7 @@ gh release create v1.1.0 --verify-tag --title v1.1.0 --notes-file notes.md
 For a changelog of all published releases, use `--no-unreleased`.
 Use `--unreleased-only` for a preview of changes since the latest tag.
 
-For the latest tagged release in the selected range, use `--latest` (planned for
+For the latest tagged release in the selected range, use `--latest` (since
 v1.25.0). This skips Unreleased and the base file, even if the project
 configuration selects `unreleased-only`. Later flags can override the shortcut.
 
@@ -111,15 +111,15 @@ workspace for a later step to review or upload as an artifact.
   env:
     CHANGELOG_GITHUB_TOKEN: ${{ github.token }}
   run: |
-    gem install github_changelog_generator --version 1.24.0 --no-document
+    gem install github_changelog_generator --version 1.25.0 --no-document
     github_changelog_generator --output CHANGELOG.preview.md
 ```
 
 ## Configuration
 
-For v1.25.0, use `github_changelog_generator --help` for examples and common
+Use `github_changelog_generator --help` for examples and common
 options. Use `github_changelog_generator --help-all` for the full list grouped
-by topic. On earlier versions, `--help` lists all options.
+by topic. Before v1.25.0, `--help` lists all options.
 
 Put project defaults in `.github_changelog_generator` in the working directory.
 Command-line options take precedence.
@@ -245,7 +245,7 @@ Save the existing entries as a UTF-8 file named `HISTORY.md`. The generator
 automatically appends that file after the new entries. For files that are
 not valid UTF-8, it tries Ruby's default external encoding and converts the
 notes to UTF-8. Use `--base` to select another file.
-Use `--no-base` (planned for v1.25.0) or `--base ""` to skip it.
+Use `--no-base` (since v1.25.0) or `--base ""` to skip it.
 For example, if the last handwritten release was `v1.0.0`, run
 
 ```sh

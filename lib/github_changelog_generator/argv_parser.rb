@@ -25,7 +25,7 @@ module GitHubChangelogGenerator
 
       Examples
         github_changelog_generator -o preview.md
-        github_changelog_generator --last-tags 1 --no-unreleased -b "" -o latest.md
+        github_changelog_generator --latest -o latest.md
       Repository and files
         -u, --user OWNER          GitHub user or organization
         -p, --project REPO        Repository name
