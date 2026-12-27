@@ -61,6 +61,45 @@ module GitHubChangelogGenerator
       end
     end
 
+    it "warns once per ignored option and still renders only the pending entry" do
+      expect do
+        expect(generate("--no-unreleased", "--unreleased-only", "--last-tags", "1", "--future-release", "v4")).to include("## [v4]")
+      end.to output(<<~WARNINGS).to_stderr
+        Warning: --unreleased-only overrides --no-unreleased.
+        Warning: --unreleased-only ignores --last-tags.
+      WARNINGS
+    end
+
+    it "preserves the suppression of a named future release" do
+      expect do
+        expect(generate("--no-unreleased", "--future-release", "v4")).not_to include("## [v4]")
+      end.to output("Warning: --no-unreleased ignores --future-release.\n").to_stderr
+    end
+
+    it "checks the final configuration without exposing values" do
+      Tempfile.create do |file|
+        file.write("add-sections={}\nexclude-tags-regex=v2\nunreleased=false\n")
+        file.flush
+        expect do
+          result = generate("--config-file", file.path, "--configure-sections", "{}", "--exclude-tags", "v1",
+                            "--unreleased", "--future-release", "v4")
+          expect(result).to include("## [v2]", "## [v4]")
+          expect(result).not_to include("## [v1]")
+        end.to output(<<~WARNINGS).to_stderr
+          Warning: --exclude-tags overrides --exclude-tags-regex.
+          Warning: --configure-sections overrides --add-sections.
+        WARNINGS
+      end
+    end
+
+    it "stays quiet for compatible options and defaults" do
+      expect do
+        generate
+        generate("--last-tags", "1", "--no-unreleased", "--skip-empty-releases")
+        generate("--add-sections", "{}", "--future-release", "v4", "--unreleased-only")
+      end.not_to output.to_stderr
+    end
+
     it "rejects invalid counts before requesting data" do
       expect(fetcher).not_to receive(:fetch_all_tags)
       %w[0 -1 1.5 abc].each do |value|

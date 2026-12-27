@@ -49,6 +49,7 @@ module GitHubChangelogGenerator
     # @return [String] Generated changelog file
     def compound_changelog
       validate_output_options
+      warn_about_ignored_options
       @options.load_custom_ruby_files
 
       Sync do
@@ -70,6 +71,19 @@ module GitHubChangelogGenerator
     end
 
     private
+
+    # Check the effective options once, after CLI, configuration or Rake overrides.
+    def warn_about_ignored_options
+      warn "Warning: --exclude-tags overrides --exclude-tags-regex." if options[:exclude_tags] && options[:exclude_tags_regex]
+      warn "Warning: --configure-sections overrides --add-sections." if options.configure_sections? && options.add_sections?
+
+      if options[:unreleased_only]
+        warn "Warning: --unreleased-only overrides --no-unreleased." if options[:unreleased] == false
+        warn "Warning: --unreleased-only ignores --last-tags." if options[:last_tags]
+      elsif !options[:unreleased] && options[:future_release]
+        warn "Warning: --no-unreleased ignores --future-release."
+      end
+    end
 
     def validate_output_options
       offset = options[:date_offset]
