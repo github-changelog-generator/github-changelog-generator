@@ -14,7 +14,7 @@ module GitHubChangelogGenerator
     end
 
     def generate(*flags)
-      options = Parser.parse_options(%w[--user org --project repo --config-file missing --no-verbose] + ["--base", ""] + flags)
+      options = Parser.parse_options(%w[--repo org/repo] + (flags.include?("--config") ? [] : ["--no-config"]) + flags)
       described_class.new(options).compound_changelog
     end
 
@@ -30,132 +30,127 @@ module GitHubChangelogGenerator
       end
     end
 
-    it "keeps the formerly unambiguous last-tags abbreviations" do
-      expect(generate("--l", "2")).to eq(generate("--last-tags", "2"))
-      expect(generate("--la=1")).to eq(generate("--last-tags", "1"))
-    end
-
-    it "renders the latest selected tag without pending changes or automatic history" do
+    it "defaults to tagged releases only, without inferring a starting tag" do
       issues << issue(4, 4)
       Dir.mktmpdir do |dir|
         Dir.chdir(dir) do
           File.write("HISTORY.md", "## [absent]\n\nManual notes\n")
-          File.write(".github_changelog_generator", "unreleased-only=true\nlast-tags=2\n")
-          options = Parser.parse_options(%w[-u org -p repo --no-verbose --latest])
-          output = described_class.new(options).compound_changelog
-          expect(output).to eq(generate("--last-tags", "1", "--no-unreleased"))
-          expect(generate("--latest", "--due-tag", "v3")).to include("## [v2]")
+          expect(generate).to include("## [v3]", "## [v2]", "## [v1]")
+          expect(generate).not_to include("Manual notes", "Change 4")
+          expect(generate("--history", "HISTORY.md", "--latest")).to include("Manual notes", "compare/v2...v3")
+          expect(generate("--all", "--pending")).to include("Change 4", "## [v1]")
         end
       end
     end
 
-    it "honors later flags and keeps an explicit empty base working" do
-      expect(generate("--latest", "--last-tags", "2", "--unreleased", "--future-release", "v4"))
-        .to eq(generate("--last-tags", "2", "--future-release", "v4"))
-      expect(generate("--unreleased-only", "--latest")).to eq(generate("--latest"))
-
-      Tempfile.create do |file|
-        file.write("Manual notes\n")
-        file.flush
-        expect(generate("--base", file.path, "--no-base")).to eq(generate("--base", ""))
-        expect(generate("--latest", "--base", file.path)).to include("Manual notes")
-        expect(generate("--no-base", "-b", file.path)).to include("Manual notes")
-      end
+    it "uses the original lower-exclusive and upper-inclusive times, down to fractions of a second" do
+      issues << issue(2, 2)
+      issues << issue(4, 2).merge("closed_at" => Time.utc(2026, 1, 2) + 0.1)
+      output = generate("--tag", "v3")
+      expect(output).to include("compare/v2...v3", "Change 3", "Change 4")
+      expect(output).not_to include("## [v2]", "Change 1", "Change 2")
+      expect(generate("--latest")).to eq(output)
+      expect(generate("--latest", "20")).to eq(generate)
     end
 
-    it "selects the latest release by date without widening its issue window" do
-      output = generate("--last-tags", "1", "--no-unreleased")
-      expect(output).to include("compare/v2...v3", "Change 3")
-      expect(output).not_to include("## [v2]", "Change 1")
-      expect(generate("--last-tags", "20")).to eq(generate)
+    it "falls back to closed_at if GitHub supplies no closing event" do
+      allow(fetcher).to receive(:fetch_events_async) { |items| items.each { |item| item["events"] = [] } }
+      expect(generate("--latest")).to include("Change 3")
+      expect(generate("--latest")).not_to include("Change 1")
     end
 
-    it "counts only visible tagged releases and keeps the original comparison" do
+    it "rejects unknown names before fetching any commit history" do
+      expect(fetcher).not_to receive(:fetch_date_of_tag)
+      expect { generate("--tag", "unknown") }.to raise_error(ChangelogGeneratorError, /Unknown tag/)
+      expect { generate("--next", "v3") }.to raise_error(ChangelogGeneratorError, /new tag/)
+    end
+
+    it "counts tags before hiding empty bodies, without backfilling older releases" do
       expect(generate).to include("## [v2]")
-      output = generate("--last-tags", "2", "--skip-empty-releases", "--future-release", "v4")
-      expect(output).to include("## [v4]", "compare/v2...v3", "## [v1]")
-      expect(output).not_to include("## [v2]")
+      output = generate("--latest", "2", "--skip-empty", "--next", "v4")
+      expect(output).to include("## [v4]", "compare/v2...v3", "## [v3]")
+      expect(output).not_to include("## [v2]", "## [v1]")
+      expect { generate("--tag", "v2", "--skip-empty") }.to raise_error(ChangelogGeneratorError, /No entries/)
     end
 
-    it "keeps a summary and respects a lower bound when ordinary issues are hidden" do
+    it "keeps summaries when ordinary issues are hidden" do
       issues.last.merge!("labels" => [{ "name" => "summary" }], "body" => "Release summary")
-      output = generate("--no-issues", "--since-tag", "v1", "--skip-empty-releases")
+      output = generate("--items", "prs", "--after", "v1", "--skip-empty")
       expect(output).to include("## [v3]", "Release summary")
       expect(output).not_to include("## [v2]", "## [v1]")
     end
 
-    it "applies file settings and allows command-line overrides" do
-      Tempfile.create do |file|
-        file.write("last-tags=1\nskip-empty-releases=true\n")
-        file.flush
-        expect(generate("--config-file", file.path)).to eq(generate("--last-tags", "1"))
-        expect(generate("--config-file", file.path, "--last-tags", "2")).to include("## [v1]")
-        expect(generate("--config-file", file.path, "--last-tags", "2", "--no-skip-empty-releases")).to include("## [v2]")
-      end
-    end
-
-    it "warns once per ignored option and still renders only the pending entry" do
-      expect do
-        expect(generate("--no-unreleased", "--unreleased-only", "--last-tags", "1", "--future-release", "v4")).to include("## [v4]")
-      end.to output(<<~WARNINGS).to_stderr
-        Warning: --unreleased-only overrides --no-unreleased.
-        Warning: --unreleased-only ignores --last-tags.
-      WARNINGS
-    end
-
-    it "preserves the suppression of a named future release" do
-      expect do
-        expect(generate("--no-unreleased", "--future-release", "v4")).not_to include("## [v4]")
-      end.to output("Warning: --no-unreleased ignores --future-release.\n").to_stderr
-    end
-
-    it "checks the final configuration without exposing values" do
-      Tempfile.create do |file|
-        file.write("add-sections={}\nexclude-tags-regex=v2\nunreleased=false\n")
-        file.flush
-        expect do
-          result = generate("--config-file", file.path, "--configure-sections", "{}", "--exclude-tags", "v1",
-                            "--unreleased", "--future-release", "v4")
-          expect(result).to include("## [v2]", "## [v4]")
-          expect(result).not_to include("## [v1]")
-        end.to output(<<~WARNINGS).to_stderr
-          Warning: --exclude-tags overrides --exclude-tags-regex.
-          Warning: --configure-sections overrides --add-sections.
-        WARNINGS
-      end
-    end
-
-    it "keeps configured sections when a project file disables additional sections" do
-      rules = '{"bugs":{"prefix":"Bugs","labels":["bug"]}}'
+    it "applies section edits and supports complete replacement" do
       issues.last["labels"] = [{ "name" => "bug" }]
-      Tempfile.create do |file|
-        file.puts("configure-sections=#{rules}", "add-sections=false")
-        file.flush
-        expected = generate("--configure-sections", rules)
-        expect(expected).to include("Bugs", "Change 3")
-        expect do
-          expect(generate("--config-file", file.path)).to eq(expected)
-        end.not_to output.to_stderr
+      expect(generate("--sections", '{"bugs":{"prefix":"Repairs"}}')).to include("Repairs", "Change 3")
+      expect(generate("--sections", '{"defaults":false,"issues":{"prefix":"Other"}}')).to include("Other")
+      expect(generate("--sections", '{"defaults":false}')).not_to include("Fixed bugs")
+    end
+
+    it "keeps the Type labels in their original sections" do
+      { "Enhancement" => "Implemented enhancements", "Bug" => "Fixed bugs", "Deprecated" => "Deprecated",
+        "Removed" => "Removed", "Security" => "Security fixes" }.each do |label, heading|
+        issues.last["labels"] = [{ "name" => "Type: #{label}" }]
+        expect(generate("--latest")).to include("**#{heading}:**\n\n- Change 3")
       end
     end
 
-    it "stays quiet for compatible options and defaults" do
-      expect do
-        generate
-        generate("--last-tags", "1", "--no-unreleased", "--skip-empty-releases")
-        generate("--add-sections", "{}", "--future-release", "v4", "--unreleased-only")
-      end.not_to output.to_stderr
+    it "escapes tag and label links for the configured GitHub host" do
+      allow(fetcher).to receive(:fetch_all_tags).and_return([{ "name" => "rel/α#(3" }, { "name" => "v+1" }])
+      issues.last["labels"] = [{ "name" => "ui [fix]/#1" }]
+      output = generate("--latest", "--github-site", "https://git.example.com/", "--issue-line-labels", "ALL")
+      expect(output).to include("https://git.example.com/org/repo/tree/rel/%CE%B1%23%283",
+                                "compare/v%2B1...rel/%CE%B1%23%283",
+                                "[ui \\[fix\\]/#1](https://git.example.com/org/repo/labels/ui%20%5Bfix%5D%2F%231)")
+      expect(generate("--latest", "--release-url", "https://example.com/%s")).to include("https://example.com/rel/%CE%B1%23%283")
     end
 
-    it "rejects invalid counts before requesting data" do
-      expect(fetcher).not_to receive(:fetch_all_tags)
-      %w[0 -1 1.5 abc].each do |value|
-        expect { generate("--last-tags", value) }.to raise_error(ChangelogGeneratorError, /positive integer/)
+    it "keeps the newest tag as the pending boundary even when hidden or out of range" do
+      issues << issue(4, 4)
+      output = generate("--before", "v3", "--pending", "--ignore-tags", "^v2$")
+      expect(output).to include("## [Unreleased]", "compare/v3...HEAD", "Change 4", "## [v1]")
+      expect(output).not_to include("## [v3]", "## [v2]", "Change 3")
+      expect(generate("--pending")).not_to include("## [v1]", "Change 3")
+      expect(generate("--next", "v4")).to include("## [v4]", "compare/v3...HEAD", "Change 4")
+      expect(generate("--next", "v4", "--branch", "stable")).to include("compare/v3...stable")
+    end
+
+    it "shows an empty named draft and omits empty pending entries" do
+      expect(generate("--all", "--pending")).to eq(generate)
+      expect(generate("--next", "v4")).to include("## [v4]")
+      expect { generate("--pending") }.to raise_error(ChangelogGeneratorError, /No entries/)
+    end
+
+    it "supports a first release without any tags" do
+      allow(fetcher).to receive(:fetch_all_tags).and_return([])
+      expect(generate("--pending")).to include("Change 1", "Change 3")
+      expect(generate("--next", "v1")).to include("compare/root...HEAD")
+      expect { generate }.to raise_error(ChangelogGeneratorError, /No Git tags/)
+    end
+
+    it "fails before fetching issues on bad remote selections" do
+      expect(fetcher).not_to receive(:fetch_closed_issues_and_pr)
+      [%w[--tag typo], %w[--after v3], %w[--through typo], %w[--from v3 --through v2],
+       %w[--before v1 --pending], %w[--match-tags missing], %w[--next v1]].each do |args|
+        expect { generate(*args) }.to raise_error(ChangelogGeneratorError)
       end
+    end
+
+    it "assigns closed milestones across hidden tags and never duplicates open ones" do
+      issues.last["milestone"] = { "title" => "v1", "state" => "closed" }
+      expect(generate("--latest")).not_to include("Change 3")
+      expect(generate("--latest", "--milestones", "ignore")).to include("Change 3")
+      issues.last["milestone"]["state"] = "open"
+      expect(generate.scan("Change 3").size).to eq(1)
+      expect(generate("--milestones", "closed")).not_to include("Change 3")
+    end
+
+    it "keeps diagnostics out of stdout" do
+      expect { generate("--verbose") }.to output("").to_stdout.and output(/Fetching tag/).to_stderr
     end
 
     it "shifts only displayed dates and preserves the UTC boundary" do
-      output = generate("--issue-line-date", "--date-offset=-08:00", "--date-format", "%F %R %z", "--last-tags", "1")
+      output = generate("--issue-line-date", "--date-offset=-08:00", "--date-format", "%F %R %z", "--latest")
       expect(output).to include("tree/v3) (2026-01-02 16:00 -0800)", "- 2026-01-02 16:00 -0800 Change 3")
       expect(output).not_to include("## [v2]", "Change 1")
       expect(generate("--date-offset", "+05:30", "--date-format", "%R")).to include("tree/v3) (05:30)")
@@ -165,7 +160,7 @@ module GitHubChangelogGenerator
     it "rejects invalid offsets before requesting data" do
       expect(fetcher).not_to receive(:fetch_all_tags)
       %w[24:00 +24:00 -02:60 UTC].each do |value|
-        expect { generate("--date-offset", value) }.to raise_error(ChangelogGeneratorError, /signed UTC offset/)
+        expect { generate("--date-offset", value) }.to raise_error(ParserError, /signed UTC offset/)
       end
     end
 
@@ -198,6 +193,36 @@ module GitHubChangelogGenerator
         allow(fetcher).to receive(:fetch_tag_shas) do |tags|
           tags.each { |tag| tag["shas_in_tag"] = tag["name"] == "v3" ? %w[7 8 9] : [] }
         end
+      end
+
+      it "preserves issue and merged PR summaries in every mode while respecting filters" do
+        issues.last.merge!("labels" => [{ "name" => "summary" }], "body" => "Issue summary")
+        pulls.first.merge!("labels" => [{ "name" => "bug" }, { "name" => "summary" }], "body" => "PR summary")
+        %w[all issues prs summaries].each do |mode|
+          output = generate("--items", mode)
+          expect(output.scan(/(?:Issue|PR) summary/)).to eq(["Issue summary", "PR summary"])
+          expect(output.include?("Change 1")).to eq(%w[all issues].include?(mode))
+          expect(output.include?("Change 9")).to eq(%w[all prs].include?(mode))
+        end
+        expect(generate("--items", "summaries", "--exclude-labels", "bug")).not_to include("PR summary")
+      end
+
+      it "uses the winning summary rule independently of body formatting" do
+        pulls.first.merge!("labels" => [{ "name" => "topic" }], "body" => "Original text")
+        args = %w[--items summaries --sections]
+        output = generate(*args, '{"defaults":false,"summary":{"labels":["topic"],"body_only":false}}')
+        expect(output).to include("- Change 8")
+        expect(output).not_to include("Original text", "Change 7")
+        expect(generate(*args, '{"defaults":false,"docs":{"labels":["topic"]},"summary":{"labels":["topic"]}}')).not_to include("Change 8")
+      end
+
+      it "keeps shipped PRs out of the selected release when their original tag is hidden" do
+        allow(fetcher).to receive(:fetch_tag_shas) do |tags|
+          tags.each { |tag| tag["shas_in_tag"] = { "v1" => [], "v2" => %w[7], "v3" => %w[7 8 9] }.fetch(tag["name"]) }
+        end
+        output = generate("--match-tags", "^v3$", "--latest")
+        expect(output).to include("Change 8", "Change 9", "compare/v2...v3")
+        expect(output).not_to include("Change 7")
       end
 
       it "uses merge dates and descending PR numbers only when requested" do

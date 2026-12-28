@@ -1,78 +1,72 @@
 # frozen_string_literal: true
 
-require "tmpdir"
-
-RSpec.describe GitHubChangelogGenerator::RakeTask do
-  around do |example|
-    Rake.with_application do
-      Dir.mktmpdir { |dir| Dir.chdir(dir) { example.run } }
-    end
-  end
-
-  def run_task(&block)
-    described_class.new(:changelog, &block)
-    allow(GitHubChangelogGenerator::Generator).to receive(:new) do |options|
-      @options = options
-      instance_double(GitHubChangelogGenerator::Generator, compound_changelog: "content")
-    end
-    Rake::Task[:changelog].invoke
-    @options
-  end
-
-  it "reads the project file and gives explicit task settings precedence" do
-    File.write(".github_changelog_generator", "user=owner\nproject=repo\nfuture-release=v2\nunreleased=true\n")
-    options = run_task do |task|
-      task.project = "other"
-      task.unreleased = false
+module GitHubChangelogGenerator
+  RSpec.describe RakeTask do
+    around do |example|
+      Rake.with_application do
+        Dir.mktmpdir { |dir| Dir.chdir(dir) { example.run } }
+      end
     end
 
-    expect(options[:user]).to eq("owner")
-    expect(options[:project]).to eq("other")
-    expect(options[:future_release]).to eq("v2")
-    expect(options[:unreleased]).to be(false)
-  end
-
-  it "passes release selection and formatting settings through to the generator" do
-    File.write(".github_changelog_generator", "user=owner\nproject=repo\nexclude-pr-authors=bot,octocat\nissue-links=true\n")
-    options = run_task do |task|
-      task.last_tags = 2
-      task.skip_empty_releases = true
-      task.date_offset = "+05:30"
-      task.issue_line_date = true
-      task.issue_links = false
-      task.sort_prs_by_merge_date = true
+    def run_task(&block)
+      described_class.new(:changelog, &block)
+      allow(Generator).to receive(:new) do |options|
+        @options = options
+        instance_double(Generator, compound_changelog: "content")
+      end
+      Rake::Task[:changelog].invoke
+      @options
     end
 
-    expect(options.to_hash).to include(last_tags: 2, skip_empty_releases: true, date_offset: "+05:30",
-                                       issue_line_date: true, issue_links: false, sort_prs_by_merge_date: true,
-                                       exclude_pr_authors: %w[bot octocat])
-  end
-
-  it "provides setters for all generator settings and lets Rake override file values" do
-    File.write(".github_changelog_generator", "user=org\nproject=repo\nissue-line-body=true\nsecurity-prefix=Old\n")
-    options = run_task do |task|
-      GitHubChangelogGenerator::Options::KNOWN_OPTIONS.each { |key| expect(task).to respond_to(:"#{key}=") }
-      task.issue_line_body = false
-      task.security_prefix = "Fixes"
-      task.due_tag = "v3"
+    it "generates only public setters and honors explicit false, arrays and Ruby hashes" do
+      File.write(ParserFile::DEFAULT, "repo=org/repo\nlatest=3\nissue-line-body=true\n")
+      expect do
+        options = run_task do |task|
+          Settings::DEFINITIONS.each_key { |key| expect(task).to respond_to(:"#{key}=") }
+          task.latest = 2
+          task.issue_line_body = false
+          task.sections = { bugs: { prefix: "Fixes" } }
+          task.exclude_labels = %w[bot docs]
+          task.front_matter_json = { published: false }
+        end
+        expect(options.to_hash).to include(latest: 2, issue_line_body: false, exclude_labels: %w[bot docs], project: "repo")
+        expect(options[:sections]).to eq("bugs" => { "prefix" => "Fixes" })
+        expect(options[:frontmatter]).to include("published: false")
+      end.to output("content\n").to_stdout
     end
 
-    expect(options.to_hash).to include(issue_line_body: false, security_prefix: "Fixes", due_tag: "v3")
-  end
-
-  it "supports an alternate path" do
-    File.write("custom.conf", "user=owner\nproject=repo\noutput=custom.md\n")
-    run_task { |task| task.config_file = "custom.conf" }
-    expect(File.read("custom.md")).to eq("content")
-  end
-
-  it "can skip project configuration" do
-    File.write(".github_changelog_generator", "future-release=v2\n")
-    options = run_task do |task|
-      task.config_file = false
-      task.user = "owner"
-      task.project = "repo"
+    it "supports an alternate configuration and shares output handling" do
+      File.write("custom.conf", "repo=owner/repo\ntag=v1\n")
+      expect do
+        run_task do |task|
+          task.config = "custom.conf"
+          task.output = "custom.md"
+        end
+      end.to output(/custom.md/).to_stderr
+      expect(File.read("custom.md")).to eq("content")
     end
-    expect(options[:future_release]).to be_nil
+
+    it "can skip project configuration" do
+      File.write(ParserFile::DEFAULT, "token=SECRET")
+      expect do
+        run_task do |task|
+          task.no_config = true
+          task.repo = "owner/repo"
+          task.pending = true
+        end
+      end.to output("content\n").to_stdout
+    end
+
+    it "rejects conflicts, removed forms and malformed settings before generation" do
+      expect(Generator).not_to receive(:new)
+      expect { run_task { |task| task.last_tags = 3 } }.to raise_error(ParserError, /--latest/)
+      expect { run_task { |task| task.latest = 0 } }.to raise_error(ParserError, /positive/)
+      expect do
+        run_task do |task|
+          task.tag = "1"
+          task.from = "2"
+        end
+      end.to raise_error(ParserError, /Choose one/)
+    end
   end
 end

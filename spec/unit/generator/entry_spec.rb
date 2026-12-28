@@ -74,13 +74,10 @@ module GitHubChangelogGenerator
         fetch_events_async: issues + pull_requests,
         fetch_tag_shas: nil,
         fetch_comments_async: nil,
-        default_branch: "master",
         oldest_commit: { "sha" => "aaaaa1" },
         fetch_commit: { "commit" => { "author" => { "date" => Time.now.utc } } }
       )
-      allow(fake_fetcher).to receive(:commits_in_branch) do
-        ["aaaaa1"]
-      end
+      allow(fake_fetcher).to receive(:branch_commit?) { |sha| sha == "aaaaa1" }
       allow(GitHubChangelogGenerator::OctoFetcher).to receive(:new).and_return(fake_fetcher)
       generator = GitHubChangelogGenerator::Generator.new(options)
       generator.instance_variable_set :@sorted_tags, tags
@@ -145,12 +142,6 @@ module GitHubChangelogGenerator
           Parser.default_options.merge(
             user: "owner",
             project: "repo",
-            breaking_labels: ["breaking"],
-            enhancement_labels: ["enhancement"],
-            bug_labels: ["bug"],
-            deprecated_labels: ["deprecated"],
-            removed_labels: ["removed"],
-            security_labels: ["security"],
             verbose: false,
             contributors_on_own_line: true
           )
@@ -240,7 +231,7 @@ module GitHubChangelogGenerator
         end
       end
 
-      context "when --no-issues is enabled" do
+      context "when ordinary issues are hidden" do
         let(:options) do
           Parser.default_options.merge(user: "owner", project: "repo", issues: false, verbose: false)
         end
@@ -263,7 +254,7 @@ module GitHubChangelogGenerator
 
         context "when custom sections omit the summary" do
           let(:options) do
-            super().merge(configure_sections: { "bugs" => { "labels" => ["bug"], "prefix" => "Bugs" } })
+            super().merge(sections: { "defaults" => false, "bugs" => { "labels" => ["bug"], "prefix" => "Bugs" } })
           end
 
           it "omits summary issues as well" do
@@ -277,12 +268,6 @@ module GitHubChangelogGenerator
           Parser.default_options.merge(
             user: "owner",
             project: "repo",
-            breaking_labels: ["breaking"],
-            enhancement_labels: ["enhancement"],
-            bug_labels: ["bug"],
-            deprecated_labels: ["deprecated"],
-            removed_labels: ["removed"],
-            security_labels: ["security"],
             verbose: false
           )
         end
@@ -350,9 +335,6 @@ module GitHubChangelogGenerator
           Parser.default_options.merge(
             user: "owner",
             project: "repo",
-            bug_labels: ["bug"],
-            enhancement_labels: ["enhancement"],
-            breaking_labels: ["breaking"],
             issue_line_body: true
           )
         end
@@ -452,12 +434,6 @@ module GitHubChangelogGenerator
           Parser.default_options.merge(
             user: "owner",
             project: "repo",
-            breaking_labels: ["breaking"],
-            enhancement_labels: ["enhancement"],
-            bug_labels: ["bug"],
-            deprecated_labels: ["deprecated"],
-            removed_labels: ["removed"],
-            security_labels: ["security"],
             add_pr_wo_labels: false,
             add_issues_wo_labels: false,
             verbose: false
@@ -535,7 +511,7 @@ module GitHubChangelogGenerator
         end
 
         it "returns an array with 2 objects" do
-          arr = subject.send(:parse_sections, sections_string)
+          arr = subject.send(:parse_sections, JSON.parse(sections_string))
           expect(arr.size).to eq 2
           arr.each { |section| expect(section).to be_an_instance_of Section }
         end
@@ -560,7 +536,7 @@ module GitHubChangelogGenerator
           it "returns correctly constructed sections" do
             require "json"
 
-            parsed_sections = subject.send(:parse_sections, sections_string)
+            parsed_sections = subject.send(:parse_sections, JSON.parse(sections_string))
 
             expect(parsed_sections[0].body_only).to eq false
             expect(parsed_sections[1].body_only).to eq true
@@ -609,7 +585,7 @@ module GitHubChangelogGenerator
         end
 
         it "returns an array with 6 objects" do
-          arr = subject.send(:parse_sections, sections_hash)
+          arr = subject.send(:parse_sections, JSON.parse(JSON.generate(sections_hash)))
           expect(arr.size).to eq 6
           arr.each { |section| expect(section).to be_an_instance_of Section }
         end
@@ -632,12 +608,6 @@ module GitHubChangelogGenerator
       context "default sections" do
         let(:options) do
           Parser.default_options.merge(
-            breaking_labels: ["breaking"],
-            enhancement_labels: ["enhancement"],
-            bug_labels: ["bug"],
-            deprecated_labels: ["deprecated"],
-            removed_labels: ["removed"],
-            security_labels: ["security"],
             verbose: false
           )
         end
@@ -679,7 +649,6 @@ module GitHubChangelogGenerator
         subject { described_class.new(options) }
 
         it "returns 9 sections" do
-          entry_sections.each { |sec| pp(sec.name) }
           expect(entry_sections.size).to eq 9
         end
 
@@ -710,7 +679,7 @@ module GitHubChangelogGenerator
       context "configure sections and include labels" do
         let(:options) do
           Parser.default_options.merge(
-            configure_sections: "{ \"foo\": { \"prefix\": \"foofix\", \"labels\": [\"test1\", \"test2\"]}, \"bar\": { \"prefix\": \"barfix\", \"labels\": [\"test3\", \"test4\"]}}",
+            sections: JSON.parse("{ \"foo\": { \"prefix\": \"foofix\", \"labels\": [\"test1\", \"test2\"]}, \"bar\": { \"prefix\": \"barfix\", \"labels\": [\"test3\", \"test4\"]}}").merge("defaults" => false),
             include_labels: %w[test1 test2 test3 test4],
             verbose: false
           )
@@ -768,7 +737,7 @@ module GitHubChangelogGenerator
       context "configure sections and exclude labels" do
         let(:options) do
           Parser.default_options.merge(
-            configure_sections: "{ \"foo\": { \"prefix\": \"foofix\", \"labels\": [\"test1\", \"test2\"]}, \"bar\": { \"prefix\": \"barfix\", \"labels\": [\"test3\", \"test4\"]}}",
+            sections: JSON.parse("{ \"foo\": { \"prefix\": \"foofix\", \"labels\": [\"test1\", \"test2\"]}, \"bar\": { \"prefix\": \"barfix\", \"labels\": [\"test3\", \"test4\"]}}").merge("defaults" => false),
             exclude_labels: ["excluded"],
             verbose: false
           )
@@ -826,13 +795,7 @@ module GitHubChangelogGenerator
       context "add sections" do
         let(:options) do
           Parser.default_options.merge(
-            breaking_labels: ["breaking"],
-            enhancement_labels: ["enhancement"],
-            bug_labels: ["bug"],
-            deprecated_labels: ["deprecated"],
-            removed_labels: ["removed"],
-            security_labels: ["security"],
-            add_sections: "{ \"foo\": { \"prefix\": \"foofix\", \"labels\": [\"test1\", \"test2\"]}}",
+            sections: JSON.parse("{ \"foo\": { \"prefix\": \"foofix\", \"labels\": [\"test1\", \"test2\"]}}"),
             verbose: false
           )
         end
@@ -864,7 +827,6 @@ module GitHubChangelogGenerator
         subject { described_class.new(options) }
 
         it "returns 10 sections" do
-          entry_sections.each { |sec| pp(sec.name) }
           expect(entry_sections.size).to eq 10
         end
 

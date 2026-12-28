@@ -1,104 +1,76 @@
 # frozen_string_literal: true
 
-describe GitHubChangelogGenerator::Parser do
-  let(:argv) { [] }
-
-  before do
-    # Calling abort will abort the test run, allow calls to abort to not accidentaly get positive falses
-    allow(Kernel).to receive(:abort)
-    allow(GitHubChangelogGenerator::GitRemote).to receive(:user_and_project).and_return(nil)
-  end
-
-  describe ".parse_options" do
-    it "accepts both forms of the issue description switch" do
-      base_args = %w[--user owner --project repo --config-file does_not_exist --no-verbose]
-
-      expect(described_class.parse_options(base_args + ["--issue-line-body"])[:issue_line_body]).to be true
-      expect(described_class.parse_options(base_args + ["--no-issue-line-body"])[:issue_line_body]).to be false
+module GitHubChangelogGenerator
+  RSpec.describe Parser do
+    def parse(*args)
+      described_class.parse_options(%w[--no-config --repo owner/repo] + args)
     end
 
-    context "when required arguments are given" do
-      let(:argv) { ["--user", "the user", "--project", "the_project"] }
-
-      it "executes and prints the configuration" do
-        expect { described_class.parse_options(argv) }.to output(/config_file=>".github_changelog_generator"/).to_stdout
-      end
+    it "uses a GitHub remote when no repository was specified" do
+      allow(GitRemote).to receive(:user_and_project).with(github_site: "https://ghe.example.com")
+                                                    .and_return(user: "remote", project: "project")
+      options = described_class.parse_options(%w[--no-config --github-site https://ghe.example.com])
+      expect(options.to_hash).to include(user: "remote", project: "project", output: "-")
     end
 
-    context "when --config-file is overridden to something that is not there" do
-      let(:argv) { ["--config-file", "does_not_exist"] }
-
-      it "aborts the execution" do
-        expect(Kernel).to receive(:abort)
-        expect { described_class.parse_options(argv) }.to output(/Configure which user and project to work on./).to_stderr
-      end
+    it "requires an explicit repository without a GitHub remote" do
+      allow(GitRemote).to receive(:user_and_project).and_return(nil)
+      expect { described_class.parse_options(%w[--no-config]) }.to raise_error(ParserError, /--repo/)
     end
 
-    context "when an option with incorrect type is given" do
-      let(:argv) { ["--max-issues", "X"] }
-
-      it "aborts the execution with error message from parser" do
-        expect(Kernel).to receive(:abort)
-        expect { described_class.parse_options(argv) }.to output(/invalid argument: --max-issues X/).to_stderr
-      end
+    it "reads the selected file and applies stronger values" do
+      config = File.expand_path("../files/config_example", __dir__)
+      options = described_class.parse_options(["--config", config, "--repo", "other/project"])
+      expect(options.to_hash).to include(user: "other", project: "project", after: "1.0.0", next: "5.0.0")
     end
 
-    context "when path to configuration file is given" do
-      let(:argv) { ["--config-file", File.join(__dir__, "..", "files", "config_example")] }
-
-      it "uses the values from the configuration file" do
-        expect { described_class.parse_options(argv) }.to output(/spec_project/).to_stdout
-      end
+    it "fails on missing explicit files" do
+      expect { described_class.parse_options(%w[--config does_not_exist]) }.to raise_error(ParserError, /--config/)
+      expect { parse("--history", "does_not_exist") }.to raise_error(ParserError, /--history/)
     end
 
-    context "when configuration file and parameters are given" do
-      let(:argv) { ["--project", "stronger_project", "--config-file", File.join(__dir__, "..", "files", "config_example")] }
-
-      it "uses the values from the arguments" do
-        expect { described_class.parse_options(argv) }.to output(/stronger_project/).to_stdout
+    {
+      %w[--tag v1] => %w[--latest --all],
+      %w[--from v1] => ["--after v1", "--all", "--latest", "--tag v3"],
+      %w[--through v3] => ["--before v4", "--latest 3", "--tag v2", "--all"],
+      %w[--pending] => ["--next v4", "--match-tags v", "--skip-empty"],
+      %w[--next v4] => ["--ignore-tags rc"],
+      %w[--skip-empty] => ["--no-skip-empty", "--skip-empty"],
+      %w[--preamble text] => ["--front-matter-json {}"],
+      %w[--tag v2] => ["--tag v1"],
+      %w[--config project] => ["--no-config"]
+    }.each do |left, cases|
+      cases.each do |right|
+        it "rejects #{left.join(' ')} with #{right} in either order before fetching" do
+          expect(OctoFetcher).not_to receive(:new)
+          [left, right.split].permutation do |args|
+            expect { described_class.parse_options(args.flatten) }.to raise_error(ParserError, /--/)
+          end
+        end
       end
     end
 
-    context "when user and project can be inferred from the git remote" do
-      let(:argv) { ["--config-file", "does_not_exist"] }
-
-      before do
-        allow(GitHubChangelogGenerator::GitRemote).to receive(:user_and_project).and_return(
-          user: "remote-user",
-          project: "remote-project"
-        )
-      end
-
-      it "uses the values from the current repository" do
-        expect { described_class.parse_options(argv) }.to output(/remote-project/).to_stdout
+    it "gives equivalent settings for every ordering of compatible options" do
+      [%w[--pending], %w[--after v1], %w[--through v4], %w[--ignore-tags beta]].permutation do |args|
+        expect(parse(*args.flatten).to_hash).to include(pending: true, after: "v1", through: "v4", ignore_tags: /beta/)
       end
     end
 
-    context "when GitHub Enterprise is configured" do
-      let(:argv) { ["--github-site", "https://ghe.example.com", "--config-file", "does_not_exist"] }
-
-      it "uses the configured site when inspecting remotes" do
-        allow(GitHubChangelogGenerator::GitRemote).to receive(:user_and_project)
-          .with(github_site: "https://ghe.example.com").and_return(user: "remote-user", project: "remote-project")
-
-        expect { described_class.parse_options(argv) }.to output(/remote-project/).to_stdout
+    it "rejects malformed settings without echoing values" do
+      [%w[--latest 0], %w[--latest -1], %w[--latest 1.5], %w[--max-issues text], %w[--date-offset +24:00],
+       ["--match-tags", "[SECRET"], ["--tag", ""], %w[--tag v1..v3], %w[--ignore-tags=],
+       %w[--github-api https://SECRET@example.org], %w[--release-url URL], %w[--authors invalid],
+       %w[--items all,prs], %w[--front-matter-json [1]], %w[--sections false], %w[--sections {SECRET}],
+       ["--sections", '{"fix":{"labels":"SECRET"}}'], ["--sections", '{"defaults":"false"}'],
+       %w[--exclude-labels a,,b], ["-o", ""]].each do |args|
+        expect { parse(*args) }.to raise_error(ParserError) { |e| expect(e.message).not_to include("SECRET") }
       end
     end
 
-    context "when only one required argument is given" do
-      let(:argv) { ["--user", "cli-user", "--config-file", "does_not_exist"] }
-
-      before do
-        allow(GitHubChangelogGenerator::GitRemote).to receive(:user_and_project).and_return(
-          user: "remote-user",
-          project: "remote-project"
-        )
-      end
-
-      it "only fills in the missing value from the current repository" do
-        expect { described_class.parse_options(argv) }
-          .to output(/:user=>"cli-user".*:project=>"remote-project"/m).to_stdout
-      end
+    it "keeps display settings independent of release selection" do
+      options = parse("--tag", "0", "--items", "prs", "--authors", "logins-below", "--unlabeled", "issues", "--exclude-labels", "")
+      expect(options.to_hash).to include(tag: "0", exclude_labels: [], issues: false, pulls: true, add_pr_wo_labels: false,
+                                         add_issues_wo_labels: true, author: true, usernames_as_github_logins: true, contributors_on_own_line: true)
     end
   end
 end

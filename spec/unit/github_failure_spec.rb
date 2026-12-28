@@ -1,0 +1,171 @@
+# frozen_string_literal: true
+
+require "github_changelog_generator/cli"
+require "tmpdir"
+
+module GitHubChangelogGenerator
+  RSpec.describe "GitHub failure handling" do
+    let(:args) { %w[--no-config --repo owner/project --branch main -o out.md] }
+    let(:base) { "https://api.github.com/repos/owner/project" }
+    let(:sha) { "a" * 40 }
+    let(:other) { "b" * 40 }
+    let(:date) { "2026-01-01T00:00:00Z" }
+    let(:issue) { { number: 1, title: "A fix", closed_at: date, labels: [], html_url: "https://example.org/1" } }
+    let(:pull) { issue.merge(number: 2, pull_request: {}) }
+
+    around do |example|
+      Dir.mktmpdir { |dir| Dir.chdir(dir) { example.run } }
+    end
+
+    def respond_with(path, payload, status: 200, link: nil)
+      headers = { "Content-Type" => "application/json" }
+      headers["Link"] = link if link
+      url = "#{base}/#{path}"
+      request = stub_request(:get, url)
+      request.with(query: hash_including({})) unless path.include?("?")
+      request.to_return(status: status, headers: headers, body: JSON.generate(payload))
+    end
+
+    def expect_failure(message)
+      expect { ChangelogGenerator.new(args).run }.to raise_error(ChangelogGeneratorError, message)
+      expect(File.binread("out.md")).to eq("previous\n")
+      expect(Dir.children(".")).to eq(["out.md"])
+    end
+
+    before do
+      File.binwrite("out.md", "previous\n")
+      respond_with("tags", [{ name: "v1", commit: { sha: sha } }])
+      respond_with("commits", [{ sha: sha, parents: [], commit: { author: { date: date }, committer: { date: date } } }])
+      respond_with("issues", [issue])
+      respond_with("issues/1/events", [])
+    end
+
+    it "does not replace a file or print Markdown when a closing commit request fails" do
+      respond_with("issues/1/events", [{ event: "closed", commit_id: other }])
+      respond_with("commits/#{other}", { message: "unavailable" }, status: 500)
+      expect do
+        expect { CLI.run(args) }.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+      end.to output("").to_stdout.and output(/GitHub request failed/).to_stderr
+      expect(File.binread("out.md")).to eq("previous\n")
+    end
+
+    it "allows a missing external closing commit and uses closed_at" do
+      respond_with("issues/1/events", [{ event: "closed", commit_id: other }])
+      respond_with("commits/#{other}", { message: "not found" }, status: 404)
+      expect { ChangelogGenerator.new(args).run }.to output(/another repo/).to_stderr
+      expect(File.read("out.md")).to include("A fix")
+    end
+
+    it "does not mistake a missing branch for an external closing commit before the first tag" do
+      args.concat(%w[--pending --no-compare-link])
+      respond_with("tags", [])
+      respond_with("issues/1/events", [{ event: "closed", commit_id: other }])
+      respond_with("commits", { message: "not found" }, status: 404)
+      expect_failure(/commit history/)
+    end
+
+    it "leaves stdout empty and preserves the previous file when retries are exhausted" do
+      allow_any_instance_of(OctoFetcher).to receive(:wait_before_retry)
+      respond_with("issues/1/events", [{ event: "closed", commit_id: other }])
+      request = respond_with("commits/#{other}", { message: "API rate limit exceeded" }, status: 403)
+      expect { expect_failure(/GitHub request failed/) }.to output("").to_stdout
+      expect(request).to have_been_requested.times(OctoFetcher::MAX_RATE_LIMIT_RETRIES + 1)
+    end
+
+    it "rejects a missing page of comments even when an earlier page matched a tagged SHA" do
+      respond_with("issues", [issue, pull])
+      respond_with("pulls", [{ number: 2, merged_at: date }])
+      respond_with("issues/2/events", [])
+      respond_with("issues/2/comments", [{ body: "rebased commit: #{sha}" }],
+                   link: %(<#{base}/issues/2/comments?page=2>; rel="next"))
+      respond_with("issues/2/comments?page=2", nil)
+      expect_failure(/issue_comments/)
+    end
+
+    it "fails when the closed pulls response omits a requested PR" do
+      respond_with("issues", [issue, pull])
+      respond_with("pulls", [])
+      expect_failure(/pull request/i)
+    end
+
+    it "distinguishes an absent merge status from an explicitly unmerged PR" do
+      respond_with("issues", [issue, pull])
+      respond_with("pulls", [{ number: 2 }])
+      expect_failure(/pull request/i)
+      respond_with("pulls", [{ number: 2, merged_at: nil }])
+      expect { ChangelogGenerator.new(args).run }.to output(/Wrote/).to_stderr
+      expect(File.read("out.md")).to include("A fix")
+    end
+
+    it "rejects a partial HTTP response even if the first page looks usable" do
+      respond_with("issues", [issue], status: 206)
+      expect_failure(/issues/)
+    end
+
+    it "rejects a missing numbered page" do
+      respond_with("issues", [issue], link: %(<#{base}/issues?page=2>; rel="last"))
+      stub_request(:get, "#{base}/issues").with(query: hash_including("page" => "2"))
+                                          .to_return(status: 200, body: "null", headers: { "Content-Type" => "application/json" })
+      expect_failure(/issues/)
+    end
+
+    it "rejects an invalid events response instead of treating it as no closing event" do
+      respond_with("issues/1/events", nil)
+      expect_failure(/issue_events/)
+    end
+
+    it "requires a usable date for closed issues" do
+      respond_with("issues", [issue.except(:closed_at)])
+      expect_failure(/closing date/)
+    end
+
+    it "rejects a tag without a commit and a tag commit without a date" do
+      respond_with("tags", [{ name: "broken" }])
+      expect_failure(/tag data/)
+      respond_with("tags", [{ name: "v2", commit: { sha: other } }])
+      respond_with("commits/#{other}", { sha: other, commit: {} })
+      expect_failure(/tag commit date/)
+    end
+
+    it "rejects incomplete ancestry instead of treating an unknown parent list as a root" do
+      respond_with("commits", [{ sha: sha, commit: { author: { date: date }, committer: { date: date } } }])
+      expect_failure(/commit history/)
+    end
+
+    it "rejects a malformed closing commit instead of treating it as a 404" do
+      respond_with("issues/1/events", [{ event: "closed", commit_id: other }])
+      respond_with("commits/#{other}", { sha: other, commit: {} })
+      expect_failure(/closing commit date/)
+    end
+
+    it "uses the loaded branch for a pending merge even with an empty event list" do
+      args << "--pending"
+      respond_with("commits", [{ sha: other, parents: [{ sha: sha }], commit: { author: { date: date }, committer: { date: date } } },
+                               { sha: sha, parents: [], commit: { author: { date: date }, committer: { date: date } } }])
+      respond_with("issues", [pull])
+      respond_with("pulls", [{ number: 2, merged_at: date, merge_commit_sha: other }])
+      respond_with("issues/2/events", [])
+      expect { ChangelogGenerator.new(args).run }.to output(/Wrote/).to_stderr
+      expect(File.read("out.md")).to include("compare/v1...main", "A fix")
+    end
+
+    it "rejects a broken chain of next links" do
+      respond_with("issues/1/events", [{ event: "labeled" }],
+                   link: %(<#{base}/issues/1/events?page=3>; rel="last", <#{base}/issues/1/events?page=2>; rel="next"))
+      respond_with("issues/1/events?page=2", [{ event: "labeled" }])
+      expect_failure(/pagination/)
+    end
+
+    it "does not cache part of a branch history when a later page fails" do
+      respond_with("commits", [{ sha: sha, parents: [], commit: { author: { date: date } } }],
+                   link: %(<#{base}/commits?page=2>; rel="last"))
+      stub_request(:get, "#{base}/commits").with(query: hash_including("page" => "2"))
+                                           .to_return(status: 500, body: "unavailable")
+      generator = ChangelogGenerator.new(args)
+      2.times do
+        expect { generator.run }.to raise_error(ChangelogGeneratorError, /GitHub request failed/)
+        expect(File.binread("out.md")).to eq("previous\n")
+      end
+    end
+  end
+end

@@ -31,35 +31,31 @@ RSpec.describe GitHubChangelogGenerator::Generator do
     before do
       options[:user] = "org"
       options[:project] = "repo"
-      options[:base] = ""
-      generator.tag_section_mapping = {}
-      allow(generator).to receive(:fetch_and_filter_tags)
+      allow(generator).to receive(:fetch_and_filter_tags) do
+        generator.instance_variable_set(:@release_pairs, [])
+        generator.instance_variable_set(:@sorted_tags, tags)
+      end
       allow(generator).to receive(:fetch_issues_and_pr)
-      generator.filtered_tags = [{ "name" => "v1" }]
-      generator.sorted_tags = generator.filtered_tags
       allow(generator).to receive(:filter_issues_for_tags).and_return([[], []])
     end
 
+    let(:tags) { [{ "name" => "v1" }] }
+
     it "keeps an explicitly named release and its comparison link" do
-      options[:future_release] = "v2"
+      options[:next] = "v2"
       entry = generator.compound_changelog
-      expect(entry).to include("## [v2](https://github.com/org/repo/tree/v2)",
-                               "[Full Changelog](https://github.com/org/repo/compare/v1...v2)")
+      expect(entry).to include("## [v2](https://github.com/org/repo/tree/HEAD)",
+                               "[Full Changelog](https://github.com/org/repo/compare/v1...HEAD)")
     end
 
-    it "omits an empty Unreleased section by default" do
-      expect(generator.compound_changelog).not_to include("## [")
-    end
-
-    it "respects --no-unreleased" do
-      options[:future_release] = "v2"
-      options[:unreleased] = false
-      expect(generator.compound_changelog).not_to include("## [")
+    it "refuses to replace a file with an empty pending selection" do
+      options[:pending] = true
+      expect { generator.compound_changelog }.to raise_error(GitHubChangelogGenerator::ChangelogGeneratorError, /No entries/)
     end
 
     it "omits the comparison if there is no earlier commit" do
-      options[:future_release] = "v1"
-      generator.filtered_tags = generator.sorted_tags = []
+      options[:next] = "v1"
+      tags.clear
       allow_any_instance_of(GitHubChangelogGenerator::OctoFetcher).to receive(:oldest_commit).and_return(nil)
 
       entry = generator.compound_changelog
@@ -141,7 +137,7 @@ RSpec.describe GitHubChangelogGenerator::Generator do
     end
 
     let(:release_branch_name) { "release" }
-    let(:generator) { described_class.new({ release_branch: release_branch_name }) }
+    let(:generator) { described_class.new({ branch: release_branch_name }) }
     let(:fake_fetcher) do
       instance_double(GitHubChangelogGenerator::OctoFetcher,
                       fetch_tag_shas: nil,
@@ -149,9 +145,7 @@ RSpec.describe GitHubChangelogGenerator::Generator do
     end
 
     before do
-      allow(fake_fetcher)
-        .to receive(:commits_in_branch).with(release_branch_name)
-                                       .and_return([sha(1), sha(2), sha(3), sha(4)])
+      allow(fake_fetcher).to receive(:branch_commit?) { |id| [sha(1), sha(2), sha(3), sha(4)].include?(id) }
       allow(GitHubChangelogGenerator::OctoFetcher).to receive(:new).and_return(fake_fetcher)
     end
 
@@ -200,14 +194,12 @@ RSpec.describe GitHubChangelogGenerator::Generator do
       end
     end
 
-    it "leaves a PR with no merge event and incomplete comments unassociated" do
+    it "propagates a failed comment lookup instead of treating the PR as unassociated" do
       pr = { "number" => "23" }
-      allow(fake_fetcher).to receive(:fetch_comments_async).with([pr]) do
-        pr["comments"] = []
-        pr["comments_incomplete"] = true
-      end
+      error = GitHubChangelogGenerator::ChangelogGeneratorError.new("Incomplete comments")
+      allow(fake_fetcher).to receive(:fetch_comments_async).with([pr]).and_raise(error)
 
-      expect(generator.send(:add_first_occurring_tag_to_prs, [], [pr])).to eq([pr])
+      expect { generator.add_first_occurring_tag_to_prs([], [pr]) }.to raise_error(error)
       expect(fake_fetcher).to have_received(:fetch_comments_async).once
     end
 

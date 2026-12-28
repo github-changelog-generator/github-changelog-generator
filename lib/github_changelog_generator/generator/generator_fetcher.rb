@@ -8,32 +8,32 @@ module GitHubChangelogGenerator
       # keep the event, release branch and rebase-comment fallbacks.
       unresolved = @pull_requests.reject { |pr| assign_merge_tag(@sorted_tags, pr, pr["merge_commit_sha"]) }
       items = @issues + unresolved
-      print "Fetching events for issues and PR: 0/#{items.count}\r" if options[:verbose]
+      $stderr.print "Fetching events for issues and PR: 0/#{items.count}\r" if options[:verbose]
 
       @fetcher.fetch_events_async(items) unless items.empty?
     end
 
     # Async fetching of all tags dates
     def fetch_tags_dates(tags)
-      print "Fetching tag dates...\r" if options[:verbose]
+      $stderr.print "Fetching tag dates...\r" if options[:verbose]
       i = 0
       tags.each do |tag|
         get_time_of_tag(tag)
         i += 1
       end
-      puts "Fetching tags dates: #{i}/#{tags.count}" if options[:verbose]
+      warn "Fetching tags dates: #{i}/#{tags.count}" if options[:verbose]
     end
 
     # Find correct closed dates, if issues was closed by commits
     def detect_actual_closed_dates(issues)
-      print "Fetching closed dates for issues...\r" if options[:verbose]
+      $stderr.print "Fetching closed dates for issues...\r" if options[:verbose]
 
       i = 0
       issues.each do |issue|
         find_closed_date_by_commit(issue)
         i += 1
       end
-      puts "Fetching closed dates for issues: #{i}/#{issues.count}" if options[:verbose]
+      warn "Fetching closed dates for issues: #{i}/#{issues.count}" if options[:verbose]
     end
 
     # Adds a key "first_occurring_tag" to each PR with a value of the oldest
@@ -51,7 +51,7 @@ module GitHubChangelogGenerator
       prs_left = associate_release_branch_prs(prs_left, total)
       prs_left = associate_rebase_comment_prs(tags, prs_left, total) if prs_left.any?
 
-      Helper.log.info "Associating PRs with tags: #{total}/#{total}"
+      Helper.log.info "Associating PRs with tags: #{total}/#{total}" if @options[:verbose]
 
       prs_left
     end
@@ -65,26 +65,32 @@ module GitHubChangelogGenerator
     def associate_tagged_prs(tags, prs, total)
       i = 0
       prs.reject do |pr|
-        event = pr["events"]&.find { |e| e["event"] == "merged" }
+        sha = merge_sha(pr)
         found = if pr["first_occurring_tag"]
                   true
-                elsif event
-                  assign_merge_tag(tags, pr, event["commit_id"])
+                elsif sha
+                  assign_merge_tag(tags, pr, sha)
                 else
                   associate_pr_without_merge_event(tags, pr, total)
                 end
         if found
           i += 1
-          print("Associating PRs with tags: #{i}/#{total}\r") if @options[:verbose]
+          $stderr.print("Associating PRs with tags: #{i}/#{total}\r") if @options[:verbose]
         end
         found
       end
     end
 
+    def merge_sha(pull_request)
+      event = pull_request["events"]&.find { |item| item["event"] == "merged" }
+      event&.fetch("commit_id", nil) || pull_request["merge_commit_sha"]
+    end
+
     def assign_merge_tag(tags, pull_request, sha)
       return false unless sha
 
-      oldest = tags.reverse_each.find { |tag| tag["shas_in_tag"].include?(sha) }
+      # The tag tip itself is evidence even outside the loaded branch graph.
+      oldest = tags.reverse_each.find { |tag| tag.dig("commit", "sha") == sha || tag["shas_in_tag"].include?(sha) }
       return false unless oldest
 
       pull_request["first_occurring_tag"] = oldest["name"]
@@ -93,33 +99,27 @@ module GitHubChangelogGenerator
 
     def associate_pr_without_merge_event(tags, pull_request, total)
       unassociated = associate_rebase_comment_prs(tags, [pull_request], total)
-      return false if pull_request["comments_incomplete"]
 
-      raise StandardError, "No merge sha found for PR #{pull_request['number']} via the GitHub API" unless unassociated.empty?
+      raise ChangelogGeneratorError, "No merge sha found for PR #{pull_request['number']} via the GitHub API" unless unassociated.empty?
 
       true
     end
 
     # Associate merged PRs by the HEAD of the release branch. If no
-    # --release-branch was specified, then the github default branch is used.
+    # --branch was specified, then the github default branch is used.
     #
     # @param [Array] prs_left PRs not associated with any tag.
     # @param [Integer] total The total number of PRs to associate; used for verbose printing.
     # @return [Array] PRs without their merge_commit_sha in the branch.
     def associate_release_branch_prs(prs_left, total)
-      if prs_left.any?
-        i = total - prs_left.count
-        prs_left.reject do |pr|
-          found = false
-          if pr["events"] && (event = pr["events"].find { |e| e["event"] == "merged" }) && sha_in_release_branch?(event["commit_id"])
-            found = true
-            i += 1
-            print("Associating PRs with tags: #{i}/#{total}\r") if @options[:verbose]
-          end
-          found
-        end
-      else
-        prs_left
+      i = total - prs_left.count
+      prs_left.reject do |pr|
+        sha = merge_sha(pr)
+        next false unless sha && @fetcher.branch_commit?(sha)
+
+        i += 1
+        $stderr.print("Associating PRs with tags: #{i}/#{total}\r") if @options[:verbose]
+        true
       end
     end
 
@@ -135,15 +135,12 @@ module GitHubChangelogGenerator
       # Any remaining PRs were not found in the list of tags by their merge
       # commit and not found in any specified release branch. Fallback to
       # rebased commit comment.
-      pending = prs_left.reject { |pr| pr["comments_incomplete"] }
-      @fetcher.fetch_comments_async(pending) unless pending.empty?
+      @fetcher.fetch_comments_async(prs_left)
       prs_left.reject do |pr|
-        next false if pr["comments_incomplete"]
-
         next false unless associate_rebased_pr(tags, pr)
 
         i += 1
-        print("Associating PRs with tags: #{i}/#{total}\r") if @options[:verbose]
+        $stderr.print("Associating PRs with tags: #{i}/#{total}\r") if @options[:verbose]
         true
       end
     end
@@ -153,34 +150,23 @@ module GitHubChangelogGenerator
         comment["body"][/rebased commit: ([0-9a-f]{40})/i, 1]
       end.first
       unless rebased_sha
-        puts "Warning: PR #{pull_request['number']} merge commit was not found in the release branch or tagged git history and no rebased SHA comment was found"
+        warn "Warning: PR #{pull_request['number']} merge commit was not found in the release branch or tagged git history and no rebased SHA comment was found"
         return false
       end
 
-      if (oldest_tag = tags.reverse.find { |tag| tag["shas_in_tag"].include?(rebased_sha) })
-        pull_request["first_occurring_tag"] = oldest_tag["name"]
-        return true
-      end
-      return true if sha_in_release_branch?(rebased_sha)
+      return true if assign_merge_tag(tags, pull_request, rebased_sha)
+      return true if @fetcher.branch_commit?(rebased_sha)
 
-      raise StandardError, "PR #{pull_request['number']} has a rebased SHA comment but that SHA was not found in the release branch or any tags"
+      raise ChangelogGeneratorError, "PR #{pull_request['number']} has a rebased SHA comment but that SHA was not found in the release branch or any tags"
     end
 
     # Fill :actual_date parameter of specified issue by closed date of the commit, if it was closed by commit.
     # @param [Hash] issue
     def find_closed_date_by_commit(issue)
-      return if issue["events"].nil?
-
-      # if it's PR -> then find "merged event", in case of usual issue -> found closed date
-      compare_string = issue["merged_at"].nil? ? "closed" : "merged"
-      # reverse! - to find latest closed event. (event goes in date order)
-      issue["events"].reverse!.each do |event|
-        if event["event"] == compare_string
-          set_date_from_event(event, issue)
-          break
-        end
-      end
-      # TODO: assert issues, that remain without 'actual_date' hash for some reason.
+      issue["actual_date"] = issue["closed_at"]
+      kind = issue["merged_at"] ? "merged" : "closed"
+      event = issue["events"]&.reverse_each&.find { |item| item["event"] == kind }
+      set_date_from_event(event, issue) if event && event["commit_id"]
     end
 
     # Set closed date from this issue
@@ -188,30 +174,14 @@ module GitHubChangelogGenerator
     # @param [Hash] event
     # @param [Hash] issue
     def set_date_from_event(event, issue)
-      if event["commit_id"].nil?
-        issue["actual_date"] = issue["closed_at"]
-        return
-      end
-
       commit = @fetcher.fetch_commit(event["commit_id"])
-      issue["actual_date"] = commit["commit"]["author"]["date"]
+      date = commit.dig("commit", "author", "date")
+      raise ChangelogGeneratorError, "Missing GitHub closing commit date." unless date.is_a?(Time)
 
-      # issue['actual_date'] = commit['author']['date']
-    rescue StandardError
-      puts "Warning: Can't fetch commit #{event['commit_id']}. It is probably referenced from another repo."
+      issue["actual_date"] = date
+    rescue Octokit::NotFound
+      warn "Warning: Can't fetch commit #{event['commit_id']}. It is probably referenced from another repo."
       issue["actual_date"] = issue["closed_at"]
-    end
-
-    private
-
-    # Detect if a sha occurs in the --release-branch. Uses the github repo
-    # default branch if not specified.
-    #
-    # @param [String] sha SHA to check.
-    # @return [Boolean] True if SHA is in the branch git history.
-    def sha_in_release_branch?(sha)
-      branch = @options[:release_branch] || @fetcher.default_branch
-      @fetcher.commits_in_branch(branch).include?(sha)
     end
   end
 end

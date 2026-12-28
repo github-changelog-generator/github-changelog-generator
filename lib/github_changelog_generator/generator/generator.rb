@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../octo_fetcher"
+require_relative "../release_selection"
 require_relative "generator_fetcher"
 require_relative "generator_processor"
 require_relative "generator_tags"
@@ -8,23 +9,12 @@ require_relative "entry"
 require_relative "section"
 
 module GitHubChangelogGenerator
-  # Default error for ChangelogGenerator
-  class ChangelogGeneratorError < StandardError
-  end
-
-  # This class is the high-level code for gathering issues and PRs for a github
-  # repository and generating a CHANGELOG.md file. A changelog is made up of a
-  # series of "entries" of all tagged releases, plus an extra entry for the
-  # unreleased changes. Entries are made up of various organizational
-  # "sections," and sections contain the github issues and PRs.
-  #
-  # So the changelog contains entries, entries contain sections, and sections
-  # contain issues and PRs.
-  #
+  # Fetch the complete tag history, assign issues and PRs once, then
+  # render only the requested release windows.
   # @see GitHubChangelogGenerator::Entry
   # @see GitHubChangelogGenerator::Section
   class Generator
-    attr_accessor :options, :filtered_tags, :tag_section_mapping, :sorted_tags
+    attr_reader :options, :sorted_tags
 
     CREDIT_LINE = <<~CREDIT
       \\* *This Changelog was automatically generated \
@@ -32,73 +22,45 @@ module GitHubChangelogGenerator
       (https://github.com/github-changelog-generator/github-changelog-generator)*
     CREDIT
 
-    # A Generator responsible for all logic, related with changelog generation from ready-to-parse issues
-    #
-    # Example:
-    #   generator = GitHubChangelogGenerator::Generator.new
-    #   content = generator.compound_changelog
     def initialize(options = {})
       @options        = options
       @tag_times_hash = {}
       @fetcher        = GitHubChangelogGenerator::OctoFetcher.new(options)
-      @sections       = []
+      @selection      = ReleaseSelection.new(options)
     end
 
     # Main function to start changelog generation
     #
     # @return [String] Generated changelog file
     def compound_changelog
-      validate_output_options
-      warn_about_ignored_options
-      @options.load_custom_ruby_files
-
+      @selection.validate!
+      history = read_history if options[:history]
       Sync do
         fetch_and_filter_tags
         fetch_issues_and_pr
-
-        log = if @options[:unreleased_only]
-                generate_entry_between_tags(@filtered_tags[0], nil)
-              else
-                generate_entries_for_all_tags
-              end
-        if File.file?(@options[:base])
-          base = Reader.read_text(@options[:base])
-          log += remove_old_fixed_string(base)
-        end
-        log = insert_fixed_string(log)
-        @log = log
+        log = generate_entries
+        log << remove_old_fixed_string(history) if history
+        insert_fixed_string(log)
       end
+    rescue Octokit::Error, Faraday::Error, JSON::ParserError => e
+      raise ChangelogGeneratorError, "GitHub request failed (#{e.class}). Check --repo, --branch, access and API limits.", cause: nil
     end
 
     private
 
-    # Check the effective options once, after CLI, configuration or Rake overrides.
-    def warn_about_ignored_options
-      warn "Warning: --exclude-tags overrides --exclude-tags-regex." if options[:exclude_tags] && options[:exclude_tags_regex]
-      warn "Warning: --configure-sections overrides --add-sections." if conflicting_section_rules?
-
-      if options[:unreleased_only]
-        warn "Warning: --unreleased-only overrides --no-unreleased." if options[:unreleased] == false
-        warn "Warning: --unreleased-only ignores --last-tags." if options[:last_tags]
-      elsif !options[:unreleased] && options[:future_release]
-        warn "Warning: --no-unreleased ignores --future-release."
-      end
+    def read_history
+      Reader.read_text(options[:history])
+    rescue ArgumentError, SystemCallError
+      raise ChangelogGeneratorError, "Cannot read --history FILE. Check the path and encoding."
     end
 
-    # An ignored setting may be false in a project file or Rake task.
-    def conflicting_section_rules?
-      %i[configure_sections add_sections].all? do |key|
-        rules = options[key]
-        (rules.is_a?(String) || rules.is_a?(Hash)) && !rules.empty?
-      end
-    end
+    def generate_entries
+      entries = +""
+      entries << generate_entry_between_tags(@sorted_tags.first, nil) if @selection.pending?
+      @release_pairs.each { |older, newer| entries << generate_entry_between_tags(older, newer) }
+      raise ChangelogGeneratorError, "No entries to write. Check --skip-empty or use --next TAG to draft an empty release." if entries.empty?
 
-    def validate_output_options
-      offset = options[:date_offset]
-      raise ChangelogGeneratorError, "--date-offset requires a signed UTC offset such as -08:00 or +05:30" unless offset.nil? || /\A[+-](?:[01]\d|2[0-3]):[0-5]\d\z/.match?(offset.to_s)
-
-      count = options[:last_tags]
-      raise ChangelogGeneratorError, "--last-tags requires a positive integer" unless count.nil? || /\A[1-9]\d*\z/.match?(count.to_s)
+      entries
     end
 
     # Generate log only between 2 specified tags
@@ -107,24 +69,17 @@ module GitHubChangelogGenerator
     def generate_entry_between_tags(older_tag, newer_tag)
       filtered_issues, filtered_pull_requests = filter_issues_for_tags(newer_tag, older_tag)
 
-      return +"" if newer_tag.nil? && options[:future_release].blank? && filtered_issues.empty? && filtered_pull_requests.empty?
+      return +"" if newer_tag.nil? && !options[:next] && filtered_issues.empty? && filtered_pull_requests.empty?
 
       newer_tag_link, newer_tag_name, newer_tag_time = detect_link_tag_time(newer_tag)
 
-      # If the older tag is nil, go back in time from the latest tag and find
-      # the SHA for the first commit.
-      older_tag_name =
-        if older_tag.nil?
-          @fetcher.oldest_commit&.[]("sha")
-        else
-          comparison_tag(older_tag, newer_tag)["name"]
-        end
+      older_tag_name = comparison_ref(older_tag, newer_tag) if options[:compare_link]
 
       Entry.new(options).generate_entry_for_tag(filtered_pull_requests, filtered_issues, newer_tag_name, newer_tag_link, newer_tag_time, older_tag_name, tagged: !newer_tag.nil?)
     end
 
     # Filters issues and pull requests based on, respectively, `actual_date`
-    # and `merged_at` timestamp fields. `actual_date` is the detected form of
+    # and first tag containing the merge commit. `actual_date` is the detected form of
     # `closed_at` based on merge event SHA commit times.
     #
     # @return [Array] filtered issues and pull requests
@@ -142,50 +97,23 @@ module GitHubChangelogGenerator
       [filtered_issues, filtered_pull_requests]
     end
 
-    # The full cycle of generation for whole project
-    # @return [String] All entries in the changelog
-    def generate_entries_for_all_tags
-      puts "Generating entry..." if options[:verbose]
-
-      entries = generate_unreleased_entry
-
-      # Limit rendered entries only. Keep the original history for comparisons,
-      # milestone assignment and issue date windows.
-      remaining = options[:last_tags]&.to_i
-      @tag_section_mapping.each_value do |older_tag, newer_tag|
-        entry = generate_entry_between_tags(older_tag, newer_tag)
-        next if entry.empty?
-
-        entries += entry
-        remaining -= 1 if remaining
-        break if remaining == 0
-      end
-
-      entries
-    end
-
-    def generate_unreleased_entry
-      return +"" unless options[:unreleased]
-
-      generate_entry_between_tags(@filtered_tags.first || @sorted_tags.last, nil)
-    end
-
     # Fetches @pull_requests and @issues and filters them based on options.
     #
     # @return [Nil] No return.
     def fetch_issues_and_pr
       issues, pull_requests = @fetcher.fetch_closed_issues_and_pr
 
-      @pull_requests = options[:pulls] ? get_filtered_pull_requests(pull_requests) : []
+      pull_requests = Entry.new(options).summaries(pull_requests) unless options[:pulls]
+      @pull_requests = get_filtered_pull_requests(pull_requests)
 
-      issues = Entry.new(options).summary_issues(issues) unless options[:issues]
+      issues = Entry.new(options).summaries(issues) unless options[:issues]
       @issues = get_filtered_issues(issues)
 
-      compare_releases = options[:compare_link] && @filtered_tags.to_a.size > 1 && !options[:unreleased_only]
+      compare_releases = options[:compare_link] && @release_pairs&.any?
       @fetcher.fetch_tag_shas(@sorted_tags) if @pull_requests.any? || compare_releases
-      skip_previous_entries if options[:incremental] && since_tag
+      skip_previous_entries if options[:incremental]
       fetch_events_for_issues_and_pr
-      detect_actual_closed_dates(@issues + @pull_requests)
+      detect_actual_closed_dates(@issues)
       prs_left = add_first_occurring_tag_to_prs(@sorted_tags, @pull_requests)
 
       # PRs in prs_left will be untagged, not in release branch, and not
@@ -196,8 +124,7 @@ module GitHubChangelogGenerator
     end
 
     def skip_previous_entries
-      boundary = @filtered_tags.last
-      return unless boundary && boundary["name"] == since_tag
+      boundary = @sorted_tags.find { |tag| tag["name"] == options[:after] }
 
       cutoff = get_time_of_tag(boundary)
       @issues.reject! { |issue| unchanged_before_tag?(issue, cutoff) }
@@ -237,7 +164,12 @@ module GitHubChangelogGenerator
     def remove_old_fixed_string(log)
       frontmatter = template_text(:frontmatter)
       header = template_text(:header)
-      log.sub!(/\A(?:[ \t]*\r?\n)*#{Regexp.escape(frontmatter)}/, "") if frontmatter.present?
+      if frontmatter.present?
+        # An unterminated literal preamble can also be a prefix of handwritten text.
+        boundary = header.present? ? /#{Regexp.escape(header)}(?:\r?\n|## |\z)/ : /## \[/
+        suffix = frontmatter.end_with?("\n") ? // : /(?=#{boundary})/
+        log.sub!(/\A(?:[ \t]*\r?\n)*#{Regexp.escape(frontmatter)}#{suffix}/, "")
+      end
       if header.present?
         # Older output may have repeated headers or no break before the first release.
         log.sub!(/\A(?:[ \t]*\r?\n)*(?:#{Regexp.escape(header)}(?:(?:\r?\n){1,2}|(?=## )|\z))+/, "")
