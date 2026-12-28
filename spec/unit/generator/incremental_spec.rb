@@ -15,7 +15,7 @@ module GitHubChangelogGenerator
     end
 
     def generate(*flags)
-      options = Parser.parse_options(%w[--user org --project repo --no-verbose --config-file missing] + ["--base", ""] + flags)
+      options = Parser.parse_options(%w[--repo org/repo] + (flags.include?("--config") ? [] : ["--no-config"]) + flags)
       described_class.new(options).compound_changelog
     end
 
@@ -45,8 +45,8 @@ module GitHubChangelogGenerator
     end
 
     it "keeps the previous release boundary when an exclusion regex leaves a single tag" do
-      expected = generate("--since-tag", "v1", "--no-unreleased")
-      actual = generate("--exclude-tags-regex", "^(?!v2$)", "--no-unreleased")
+      expected = generate("--after", "v1")
+      actual = generate("--ignore-tags", "^(?!v2$)")
 
       expect(actual).to eq(expected)
       expect(actual).to include("compare/v1...v2", "Item 3", "Item 6")
@@ -54,7 +54,7 @@ module GitHubChangelogGenerator
     end
 
     it "keeps the root comparison for the first release and later releases out of Unreleased" do
-      actual = generate("--exclude-tags-regex", "^(?!v1$)")
+      actual = generate("--ignore-tags", "^(?!v1$)")
 
       expect(actual).to include("compare/root...v1", "Item 5")
       expect(actual).not_to include("## [v2]", "Item 6", "## [Unreleased]")
@@ -66,7 +66,7 @@ module GitHubChangelogGenerator
          { "number" => 6, "merged_at" => old, "merge_commit_sha" => "unknown" },
          { "number" => 7, "merged_at" => old }]
       )
-      output = generate("--since-tag", "v1")
+      output = generate("--after", "v1")
       expect(fetcher).to have_received(:fetch_tag_shas).once
       expect(requested.last).to eq([1, 2, 3, 4, 6, 7])
       expect(output).not_to include("Item 5")
@@ -74,32 +74,44 @@ module GitHubChangelogGenerator
     end
 
     it "keeps later merges, missing metadata, milestones and timestamps at the boundary" do
-      full = generate("--since-tag", "v1")
-      fast = generate("--since-tag", "v1", "--incremental")
+      full = generate("--after", "v1")
+      fast = generate("--after", "v1", "--incremental")
       expect(requested).to eq([[1, 2, 3, 4, 7], [2, 3, 4, 7]])
       expect(fast).to include("Item 4", "Item 6", "Item 7")
       expect(fast).to eq(full)
     end
 
-    it "uses the base file's tag and preserves its manual notes" do
+    it "uses an explicit tag and preserves its manual notes" do
       Tempfile.create do |file|
         file.write("## [v1]\n\nManual notes\n")
         file.flush
-        full = generate("--base", file.path)
-        expect(generate("--base", file.path, "--incremental")).to eq(full)
+        full = generate("--after", "v1", "--history", file.path)
+        expect(generate("--after", "v1", "--history", file.path, "--incremental")).to eq(full)
         expect(full).to include("Manual notes")
         expect(requested.last).to eq([2, 3, 4, 7])
       end
     end
 
-    it "infers a tag and appends UTF-8 notes even under an ASCII locale" do
+    it "only removes a preamble without a newline when followed by a generated heading" do
+      Tempfile.create do |file|
+        args = ["--after", "v1", "--history", file.path, "--preamble", "Man"]
+        File.write(file.path, "Manual notes\n")
+        expect(generate(*args)).to include("Manual notes\n")
+        File.write(file.path, "Man# Changelog\n\n## [v1]\n")
+        expect(generate(*args).scan("Man")).to eq(["Man"])
+        File.write(file.path, "Man## [v1](https://example.com)\n")
+        expect(generate(*args, "--header", "").scan("Man")).to eq(["Man"])
+      end
+    end
+
+    it "uses the supplied tag and appends UTF-8 notes even under an ASCII locale" do
       original = Encoding.default_external
       Tempfile.create do |file|
         file.binmode
         file.write("## [v1]\n\nMünchen 東京\n")
         file.flush
         Encoding.default_external = Encoding::US_ASCII
-        output = generate("--base", file.path)
+        output = generate("--after", "v1", "--history", file.path)
         expect(output).to include("compare/v1...v2", "## [v1]\n\nMünchen 東京")
         expect(output).not_to include("Item 1")
       end
@@ -117,7 +129,7 @@ module GitHubChangelogGenerator
           file.binmode
           file.write(notes.encode(encoding))
           file.flush
-          output = generate("--base", file.path)
+          output = generate("--after", "v1", "--history", file.path)
           expect(output.encoding).to eq(Encoding::UTF_8)
           expect(output).to include("compare/v1...v2", notes)
           expect(output).not_to include("Item 1")
@@ -129,13 +141,13 @@ module GitHubChangelogGenerator
 
     it "accepts a multiline Markdown header read by the shell" do
       header = "# Changes\n\n**Legend**\n\n- Fixes"
-      expect(generate("--header-label", header)).to start_with("#{header}\n\n## [v2]")
+      expect(generate("--header", header)).to start_with("#{header}\n\n## [v2]")
     end
 
     it "accepts UTF-8 header bytes passed by an ASCII-locale shell without a base" do
       header = "# Änderungen"
       argument = header.b.freeze
-      expect(generate("--header-label", argument)).to start_with("#{header}\n\n## [v2]")
+      expect(generate("--header", argument)).to start_with("#{header}\n\n## [v2]")
       expect(argument.encoding).to eq(Encoding::BINARY)
     end
 
@@ -145,36 +157,36 @@ module GitHubChangelogGenerator
           file.binmode
           file.write(text)
           file.flush
-          generate("--no-unreleased", "--base", file.path, *flags)
+          generate("--after", "v1", "--history", file.path, *flags)
         end
       end
 
-      let(:notes) { "## [v2]\n\n## Changelog details\n\nSee # Changelog.  \nNext line.\n" }
+      let(:notes) { "## [v1]\n\n## Changelog details\n\nSee # Changelog.  \nNext line.\n" }
       let(:wrapped) { "# Changelog\n\n#{notes}\n\n#{Generator::CREDIT_LINE}" }
 
       it "removes a UTF-8 BOM and blank lines before the old heading only" do
         ["\uFEFF", "\n", "\uFEFF\r\n \t\n"].each do |prefix|
-          expect(with_base(prefix + wrapped)).to eq(wrapped)
+          expect(with_base(prefix + wrapped)).to eq(with_base(notes))
         end
-        expect(with_base("\uFEFF#{notes}")).to eq(wrapped)
+        expect(with_base("\uFEFF#{notes}")).to eq(with_base(notes))
       end
 
       it "keeps a single credit after repeated generation with trailing blank lines" do
         output = with_base("#{wrapped}\n \t\r\n\r\n")
-        expect(output).to eq(wrapped)
-        expect(with_base(output)).to eq(wrapped)
+        expect(output).to eq(with_base(notes))
+        expect(output.scan(Generator::CREDIT_LINE).length).to eq(1)
       end
 
       it "recognizes a binary UTF-8 header when regenerating a base" do
         header = "# Änderungen"
         base = wrapped.sub("# Changelog", header)
-        expect(with_base(base, "--header-label", header.b)).to eq(base)
+        expect(with_base(base, "--header", header.b)).to eq(with_base(notes, "--header", header.b))
       end
 
       context "with a Windows-1252 locale" do
         let(:legacy) { Encoding.find("Windows-1252") }
         let(:header) { "# Änderungen" }
-        let(:history) { "#{header}\n\n## [v2]\n\nCafé costs €2.\n" }
+        let(:history) { "#{header}\n\n## [v1]\n\nCafé costs €2.\n" }
 
         around do |example|
           original = Encoding.default_external
@@ -185,15 +197,15 @@ module GitHubChangelogGenerator
         end
 
         it "matches and reinserts a legacy CLI header with both legacy and UTF-8 history" do
-          flags = ["--header-label", header.encode(legacy)]
+          flags = ["--header", header.encode(legacy)]
           output = with_base(history.encode(legacy), *flags)
           expect(output.encoding).to eq(Encoding::UTF_8)
-          expect(output).to eq("#{history}\n\n#{Generator::CREDIT_LINE}")
-          expect(with_base(output, *flags)).to eq(output)
+          expect(output).to include("## [v1]\n\nCafé costs €2.")
+          expect(output.scan(header).length).to eq(1)
         end
 
         it "inserts a legacy header above newly generated entries without changing manual notes" do
-          output = with_base("## [v1]\n\nCafé.\n".encode(legacy), "--header-label", header.encode(legacy))
+          output = with_base("## [v1]\n\nCafé.\n".encode(legacy), "--header", header.encode(legacy))
           expect(output).to start_with("#{header}\n\n## [v2]")
           expect(output).to include("## [v1]\n\nCafé.\n")
         end
@@ -201,24 +213,23 @@ module GitHubChangelogGenerator
         it "uses the same encoding for configured front matter, header and base" do
           Tempfile.create do |config|
             config.binmode
-            config.write("front-matter=Résumé\nheader-label=#{header}\n".encode(legacy))
+            config.write("preamble=Résumé\nheader=#{header}\n".encode(legacy))
             config.flush
             text = "Résumé#{history}"
-            output = with_base(text.encode(legacy), "--config-file", config.path)
-            expect(output).to eq("#{text}\n\n#{Generator::CREDIT_LINE}")
-            expect(with_base("\uFEFF\n#{output}", "--config-file", config.path)).to eq(output)
+            output = with_base(text.encode(legacy), "--config", config.path)
+            expect(output).to start_with("Résumé#{header}\n\n## [v2]")
+            expect(with_base("\uFEFF\n#{text}", "--config", config.path)).to eq(output)
           end
         end
       end
     end
 
-    it "keeps older issues without a lower bound" do
-      generate("--incremental")
-      expect(requested.last).to eq([1, 2, 3, 4, 7])
+    it "requires a precise cutoff for the optimization" do
+      expect { generate("--incremental") }.to raise_error(ParserError, /--after/)
     end
 
-    it "allows opting back into full issue history" do
-      generate("--since-tag", "v1", "--incremental", "--no-incremental")
+    it "allows opting back into full event history" do
+      generate("--after", "v1", "--no-incremental")
       expect(requested.last).to eq([1, 2, 3, 4, 7])
     end
   end

@@ -1,45 +1,42 @@
 # frozen_string_literal: true
 
 require "octokit"
-require "faraday-http-cache"
 require "logger"
 require "active_support"
 require "active_support/core_ext/object/blank"
 require "json"
 require "benchmark"
+require "tempfile"
 
 require_relative "github_changelog_generator/helper"
-require_relative "github_changelog_generator/options"
 require_relative "github_changelog_generator/parser"
-require_relative "github_changelog_generator/parser_file"
 require_relative "github_changelog_generator/generator/generator"
 require_relative "github_changelog_generator/version"
-require_relative "github_changelog_generator/reader"
 
-# The main module, where placed all classes (now, at least)
 module GitHubChangelogGenerator
-  # Main class and entry point for this script.
   class ChangelogGenerator
-    # Class, responsible for whole changelog generation cycle
-    # @return initialised instance of ChangelogGenerator
-    def initialize(params = ARGV)
-      @options = Parser.parse_options(params)
+    def initialize(params = ARGV, options: nil)
+      @options = options || Parser.parse_options(params)
       @generator = Generator.new(@options)
     end
 
-    # The entry point of this script to generate changelog
-    # @raise (ChangelogGeneratorError) Is thrown when one of specified tags was not found in list of tags.
     def run
       log = generator.compound_changelog
+      return puts(log) unless options.write_to_file?
 
-      if options.write_to_file?
-        output_filename = options[:output].to_s
-        File.open(output_filename, "wb") { |file| file.write(log) }
-        puts "Done!"
-        puts "Generated log placed in #{File.absolute_path(output_filename)}"
-      else
-        puts log
+      path = options[:output]
+      # Keep the previous file intact even if rendering or writing fails.
+      Tempfile.create(".changelog", File.dirname(path)) do |file|
+        file.binmode
+        file.write(log)
+        file.chmod(File.stat(path).mode & 0o777) if File.file?(path)
+        file.close
+        Parser.validate_output!(options)
+        File.rename(file.path, path)
       end
+      warn "Wrote #{File.absolute_path(path)}"
+    rescue SystemCallError => e
+      raise ChangelogGeneratorError, "File operation failed (#{e.class}). Check the input and output paths."
     end
 
     private

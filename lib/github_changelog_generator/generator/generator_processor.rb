@@ -46,7 +46,7 @@ module GitHubChangelogGenerator
     # @return [Array] issues with milestone #tag_name
     def find_issues_to_add(all_issues, tag_name)
       all_issues.select do |issue|
-        if (milestone = issue["milestone"]).nil?
+        if (milestone = issue["milestone"]).nil? || milestone["state"] == "open"
           false
         # check, that this milestone in tag list:
         elsif (tag = find_tag_for_milestone(milestone)).nil?
@@ -74,7 +74,7 @@ module GitHubChangelogGenerator
     end
 
     def find_tag_for_milestone(milestone)
-      @filtered_tags.find { |tag| tag["name"] == milestone["title"] }
+      @sorted_tags.find { |tag| tag["name"] == milestone["title"] }
     end
 
     # Method filter issues, that belong only specified tag range
@@ -95,47 +95,15 @@ module GitHubChangelogGenerator
     # @param [Hash, Nil] newer_tag all issue after this tag will be excluded. May be nil for unreleased section
     # @return [Array] filtered issues
     def delete_by_time(issues, hash_key = "actual_date", older_tag = nil, newer_tag = nil)
-      # in case if not tags specified - return unchanged array
-      return issues if older_tag.nil? && newer_tag.nil?
-
-      older_tag = ensure_older_tag(older_tag, newer_tag)
-
-      newer_tag_time = newer_tag && get_time_of_tag(newer_tag)
-      older_tag_time = older_tag && get_time_of_tag(older_tag)
-
+      upper = newer_tag && get_time_of_tag(newer_tag)
+      lower = older_tag && get_time_of_tag(older_tag)
       issues.select do |issue|
-        if issue[hash_key]
-          time = Time.parse(issue[hash_key].to_s).utc
+        time = issue[hash_key]
+        raise ChangelogGeneratorError, "Missing GitHub issue closing date." unless time
 
-          tag_in_range_old = tag_newer_old_tag?(older_tag_time, time)
-
-          tag_in_range_new = tag_older_new_tag?(newer_tag_time, time)
-
-          tag_in_range = tag_in_range_old && tag_in_range_new
-
-          tag_in_range
-        else
-          false
-        end
+        time = Time.parse(time.to_s) unless time.is_a?(Time)
+        (!lower || time > lower) && (!upper || time <= upper)
       end
-    end
-
-    def ensure_older_tag(older_tag, newer_tag)
-      return older_tag if older_tag
-
-      idx = sorted_tags.index { |t| t["name"] == newer_tag["name"] }
-      # skip if we are already at the oldest element
-      return if idx == sorted_tags.size - 1
-
-      sorted_tags[idx + 1]
-    end
-
-    def tag_older_new_tag?(newer_tag_time, time)
-      newer_tag_time.nil? || time <= newer_tag_time
-    end
-
-    def tag_newer_old_tag?(older_tag_time, time)
-      older_tag_time.nil? || time > older_tag_time
     end
 
     # Include issues with labels, specified in :include_labels
@@ -194,7 +162,7 @@ module GitHubChangelogGenerator
     def get_filtered_issues(issues)
       issues = filter_array_by_labels(issues)
       issues = exclude_not_planned_issues(issues)
-      puts "Filtered issues: #{issues.count}" if options[:verbose]
+      warn "Filtered issues: #{issues.count}" if options[:verbose]
       issues
     end
 
@@ -209,7 +177,7 @@ module GitHubChangelogGenerator
         pull_requests = pull_requests.reject { |pr| excluded.include?(pr.dig("user", "login")&.downcase) }
       end
       pull_requests = filter_merged_pull_requests(pull_requests)
-      puts "Filtered pull requests: #{pull_requests.count}" if options[:verbose]
+      warn "Filtered pull requests: #{pull_requests.count}" if options[:verbose]
       pull_requests
     end
 
@@ -217,14 +185,17 @@ module GitHubChangelogGenerator
     def filter_merged_pull_requests(pull_requests)
       return pull_requests if pull_requests.empty?
 
-      print "Fetching merged dates...\r" if options[:verbose]
+      $stderr.print "Fetching merged dates...\r" if options[:verbose]
       closed_by_number = @fetcher.fetch_closed_pull_requests(pull_requests.map { |pr| pr["number"] }).to_h { |pr| [pr["number"], pr] }
 
       pull_requests.keep_if do |pr|
-        if (closed = closed_by_number[pr["number"]])
-          pr["merged_at"] = closed["merged_at"]
-          pr["merge_commit_sha"] = closed["merge_commit_sha"]
-        end
+        # A missing record or field does not establish that the PR was closed
+        # without merging. Only an explicit null merged_at establishes that.
+        closed = closed_by_number.fetch(pr["number"], pr)
+        raise ChangelogGeneratorError, "Incomplete GitHub pull request data. Retry the request." unless closed.key?("merged_at")
+
+        pr["merged_at"] = closed["merged_at"]
+        pr["merge_commit_sha"] = closed["merge_commit_sha"]
         !pr["merged_at"].nil?
       end
     end

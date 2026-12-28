@@ -80,7 +80,10 @@ The completeness of the API documentation is measured on [our page on the Inch C
 
 The man page is for the `git generate-changelog` Git sub-command, which is a wrapper for `github_changelog_generator`. That file is a Markdown file.
 
-Use the [ronn] gem to generate `.1` and `.html` artifacts like this: `cd man; ronn git-generate-changelog.md`
+Edit the prose in the Markdown file and the option definitions in
+`lib/github_changelog_generator/settings.rb`. With [ronn] 0.7.3 on PATH,
+run `ruby script/update_man.rb` to refresh the option reference, roff and both HTML copies.
+Pass a date such as `2026-12-28` to reproduce a dated build.
 
 [wiki]: https://github.com/github-changelog-generator/github-changelog-generator/wiki
 [YARD]: https://yardoc.org/
@@ -92,7 +95,7 @@ Use the [ronn] gem to generate `.1` and `.html` artifacts like this: `cd man; ro
 
 1. Clone the repository
 1. Install the dependencies (look at the CI configuration for the most updated procedure)
-1. Update the changelog (and commit it afterwards): `github_changelog_generator -t <YOUR_GH_TOKEN> --future-release <FUTURE_RELEASE>`
+1. Update the changelog (and commit it afterwards): `bundle exec github_changelog_generator --all --next VERSION -o CHANGELOG.md`
 1. Update the certification authority: `bundle exec rake update_ssl_ca_file`
 1. Push the changes and wait for the latest CI build to complete
 1. Bump the version, create a Git tag and commit the changes: `bundle exec bump pre --tag`

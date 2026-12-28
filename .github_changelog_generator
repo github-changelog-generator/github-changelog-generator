@@ -1,3 +1,2 @@
-project=github-changelog-generator
-user=github-changelog-generator
+repo=github-changelog-generator/github-changelog-generator
 exclude-labels=duplicate,question,invalid,wontfix,weekly-digest,dependencies

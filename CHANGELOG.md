@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.25.0...master)
+
+### 2.0.0.rc1
+
+See the [migration guide](MIGRATING.md) before updating scripts, project files or Rake tasks.
+
+- Print tagged releases to stdout by default. Request pending changes with `--pending`, a named draft with `--next TAG`, older notes with `--history FILE` and file replacement with `-o FILE`.
+- Select exact tags and inclusive or exclusive ranges. Hidden tags still bound releases. Compare links use known ancestry and PRs can match tag commits outside the selected branch.
+- Share validation across the CLI, project files and Rake. Use `--help all` for the complete reference. Set authentication through `CHANGELOG_GITHUB_TOKEN` and review configuration before selecting it with `--config`.
+- Configure label rules with `--sections`. Release summaries from issues and merged PRs remain eligible in every item mode.
+- Stop on required GitHub failures and protect existing output files. Ruby callers receive exceptions for input and generation errors.
+- Require Octokit 4.25.1 or newer within the supported range below 11. Disk caching is optional via `--commit-cache DIR`.
+
 ## [v1.25.0](https://github.com/github-changelog-generator/github-changelog-generator/tree/v1.25.0) (2026-12-27)
 
 [Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.24.1...v1.25.0)

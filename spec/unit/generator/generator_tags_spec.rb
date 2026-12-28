@@ -19,7 +19,7 @@ describe GitHubChangelogGenerator::Generator do
     let(:default_options) { GitHubChangelogGenerator::Parser.default_options.merge(verbose: false) }
     let(:options) do
       {
-        future_release: "2.0.0"
+        next: "2.0.0"
       }
     end
     let(:generator) { described_class.new(default_options.merge(options)) }
@@ -36,263 +36,7 @@ describe GitHubChangelogGenerator::Generator do
         expect(Time).to receive(:new).and_return(Time.new(2020, 12, 27, 17, 0, 0, "-10:00"))
       end
 
-      it { is_expected.to eq(["2.0.0", "2.0.0", Time.gm(2020, 12, 28, 3)]) }
-    end
-  end
-
-  describe "#tag_section_mapping" do
-    let(:all_tags) { tags_from_strings(%w[8 7 6 5 4 3 2 1]) }
-    let(:selected_tags) { all_tags }
-
-    let(:default_options) { GitHubChangelogGenerator::Parser.default_options.merge(verbose: false) }
-    let(:options) { {} }
-    let(:generator) { described_class.new(default_options.merge(options)) }
-
-    before do
-      allow_any_instance_of(GitHubChangelogGenerator::OctoFetcher).to receive(:fetch_all_tags).and_return(all_tags)
-      allow(generator).to receive(:fetch_tags_dates).with(selected_tags)
-      allow(generator).to receive(:sort_tags_by_date).with(selected_tags).and_return(selected_tags)
-      generator.fetch_and_filter_tags
-    end
-
-    subject do
-      generator.tag_section_mapping
-    end
-
-    shared_examples_for "a section mapping" do
-      it { is_expected.to be_a(Hash) }
-      it { is_expected.to eq(expected_mapping) }
-    end
-
-    shared_examples_for "a full changelog" do
-      let(:expected_mapping) do
-        {
-          tag_with_name("8") => [tag_with_name("7"), tag_with_name("8")],
-          tag_with_name("7") => [tag_with_name("6"), tag_with_name("7")],
-          tag_with_name("6") => [tag_with_name("5"), tag_with_name("6")],
-          tag_with_name("5") => [tag_with_name("4"), tag_with_name("5")],
-          tag_with_name("4") => [tag_with_name("3"), tag_with_name("4")],
-          tag_with_name("3") => [tag_with_name("2"), tag_with_name("3")],
-          tag_with_name("2") => [tag_with_name("1"), tag_with_name("2")],
-          tag_with_name("1") => [nil, tag_with_name("1")]
-        }
-      end
-
-      it_behaves_like "a section mapping"
-    end
-
-    shared_examples_for "a changelog with some exclusions" do
-      let(:expected_mapping) do
-        {
-          tag_with_name("8") => [tag_with_name("6"), tag_with_name("8")],
-          tag_with_name("6") => [tag_with_name("4"), tag_with_name("6")],
-          tag_with_name("4") => [tag_with_name("3"), tag_with_name("4")],
-          tag_with_name("3") => [tag_with_name("1"), tag_with_name("3")],
-          tag_with_name("1") => [nil, tag_with_name("1")]
-        }
-      end
-
-      it_behaves_like "a section mapping"
-    end
-
-    context "with no constraints" do
-      it_behaves_like "a full changelog"
-    end
-
-    context "with since only" do
-      let(:options) { { since_tag: "6" } }
-      let(:expected_mapping) do
-        {
-          tag_with_name("8") => [tag_with_name("7"), tag_with_name("8")],
-          tag_with_name("7") => [tag_with_name("6"), tag_with_name("7")]
-        }
-      end
-
-      it_behaves_like "a section mapping"
-    end
-
-    context "with due only" do
-      let(:options) { { due_tag: "4" } }
-      let(:expected_mapping) do
-        {
-          tag_with_name("3") => [tag_with_name("2"), tag_with_name("3")],
-          tag_with_name("2") => [tag_with_name("1"), tag_with_name("2")],
-          tag_with_name("1") => [nil, tag_with_name("1")]
-        }
-      end
-
-      it_behaves_like "a section mapping"
-    end
-
-    context "when the newest tag is the exclusive upper bound" do
-      let(:options) { { since_tag: "6", due_tag: "8" } }
-      let(:expected_mapping) { { tag_with_name("7") => [tag_with_name("6"), tag_with_name("7")] } }
-
-      it_behaves_like "a section mapping"
-    end
-
-    context "with since and due" do
-      let(:options) { { since_tag: "2", due_tag: "5" } }
-      let(:expected_mapping) do
-        {
-          tag_with_name("4") => [tag_with_name("3"), tag_with_name("4")],
-          tag_with_name("3") => [tag_with_name("2"), tag_with_name("3")]
-        }
-      end
-
-      it_behaves_like "a section mapping"
-    end
-
-    context "with excluded tags" do
-      let(:selected_tags) { tags_from_strings(%w[8 6 4 3 1]) }
-
-      context "as a list of strings" do
-        let(:options) { { exclude_tags: %w[2 5 7] } }
-
-        it_behaves_like "a changelog with some exclusions"
-      end
-
-      context "as a regex" do
-        let(:options) { { exclude_tags: /[257]/ } }
-
-        it_behaves_like "a changelog with some exclusions"
-      end
-
-      context "as a regex string" do
-        let(:options) { { exclude_tags_regex: "[257]" } }
-
-        it_behaves_like "a changelog with some exclusions"
-      end
-    end
-
-    context "with an include filter and a lower bound" do
-      let(:options) { { include_tags_regex: "[2468]", since_tag: "4" } }
-      let(:selected_tags) { tags_from_strings(%w[8 6 4 2]) }
-      let(:expected_mapping) do
-        {
-          tag_with_name("8") => [tag_with_name("6"), tag_with_name("8")],
-          tag_with_name("6") => [tag_with_name("4"), tag_with_name("6")]
-        }
-      end
-
-      it_behaves_like "a section mapping"
-    end
-  end
-
-  describe "#filter_included_tags_regex" do
-    subject { generator.filter_included_tags(tags_from_strings(%w[1 2 3])) }
-
-    context "with matching regex" do
-      let(:generator) { GitHubChangelogGenerator::Generator.new(include_tags_regex: "[23]") }
-      it { is_expected.to be_a Array }
-      it { is_expected.to match_array(tags_from_strings(%w[2 3])) }
-    end
-
-    context "with non-matching regex" do
-      let(:generator) { GitHubChangelogGenerator::Generator.new(include_tags_regex: "[45]") }
-      it { is_expected.to be_a Array }
-      it { is_expected.to match_array(tags_from_strings(%w[])) }
-    end
-  end
-
-  describe "#filter_excluded_tags" do
-    subject { generator.filter_excluded_tags(tags_from_strings(%w[1 2 3])) }
-
-    context "with matching string" do
-      let(:generator) { GitHubChangelogGenerator::Generator.new(exclude_tags: %w[3]) }
-      it { is_expected.to be_a Array }
-      it { is_expected.to match_array(tags_from_strings(%w[1 2])) }
-    end
-
-    context "with non-matching string" do
-      let(:generator) { GitHubChangelogGenerator::Generator.new(exclude_tags: %w[invalid tags]) }
-      it { is_expected.to be_a Array }
-      it { is_expected.to match_array(tags_from_strings(%w[1 2 3])) }
-    end
-
-    context "with matching regex" do
-      let(:generator) { GitHubChangelogGenerator::Generator.new(exclude_tags: /[23]/) }
-      it { is_expected.to be_a Array }
-      it { is_expected.to match_array(tags_from_strings(%w[1])) }
-    end
-
-    context "with non-matching regex" do
-      let(:generator) { GitHubChangelogGenerator::Generator.new(exclude_tags: /[abc]/) }
-      it { is_expected.to be_a Array }
-      it { is_expected.to match_array(tags_from_strings(%w[1 2 3])) }
-    end
-  end
-
-  describe "#filter_excluded_tags_regex" do
-    subject { generator.filter_excluded_tags(tags_from_strings(%w[1 2 3])) }
-
-    context "with matching regex" do
-      let(:generator) { GitHubChangelogGenerator::Generator.new(exclude_tags_regex: "[23]") }
-      it { is_expected.to be_a Array }
-      it { is_expected.to match_array(tags_from_strings(%w[1])) }
-    end
-
-    context "with non-matching regex" do
-      let(:generator) { GitHubChangelogGenerator::Generator.new(exclude_tags_regex: "[45]") }
-      it { is_expected.to be_a Array }
-      it { is_expected.to match_array(tags_from_strings(%w[1 2 3])) }
-    end
-  end
-
-  describe "#filter_since_tag" do
-    context "with filled array" do
-      subject { generator.filter_since_tag(tags_from_strings(%w[1 2 3])) }
-
-      context "with valid since tag" do
-        let(:generator) { GitHubChangelogGenerator::Generator.new(since_tag: "2") }
-        it { is_expected.to be_a Array }
-        it { is_expected.to match_array(tags_from_strings(%w[1 2])) }
-
-        context "with since tag set to the most recent tag" do
-          let(:generator) { GitHubChangelogGenerator::Generator.new(since_tag: "1") }
-          it { is_expected.to match_array(tags_from_strings(%w[1])) }
-        end
-      end
-
-      context "with invalid since tag" do
-        let(:generator) { GitHubChangelogGenerator::Generator.new(since_tag: "Invalid tag") }
-        it { expect { subject }.to raise_error(GitHubChangelogGenerator::ChangelogGeneratorError) }
-      end
-    end
-
-    context "with empty array" do
-      subject { generator.filter_since_tag(tags_from_strings(%w[])) }
-
-      context "with invalid since tag" do
-        let(:generator) { GitHubChangelogGenerator::Generator.new(since_tag: "Invalid tag") }
-        it { expect { subject }.to raise_error(GitHubChangelogGenerator::ChangelogGeneratorError) }
-      end
-    end
-  end
-
-  describe "#filter_due_tag" do
-    context "with filled array" do
-      subject { generator.filter_due_tag(tags_from_strings(%w[1 2 3])) }
-
-      context "with valid due tag" do
-        let(:generator) { GitHubChangelogGenerator::Generator.new(due_tag: "2") }
-        it { is_expected.to be_a Array }
-        it { is_expected.to match_array(tags_from_strings(%w[3])) }
-      end
-
-      context "with invalid due tag" do
-        let(:generator) { GitHubChangelogGenerator::Generator.new(due_tag: "Invalid tag") }
-        it { expect { subject }.to raise_error(GitHubChangelogGenerator::ChangelogGeneratorError) }
-      end
-    end
-
-    context "with empty array" do
-      subject { generator.filter_due_tag(tags_from_strings(%w[])) }
-
-      context "with invalid due tag" do
-        let(:generator) { GitHubChangelogGenerator::Generator.new(due_tag: "Invalid tag") }
-        it { expect { subject }.to raise_error(GitHubChangelogGenerator::ChangelogGeneratorError) }
-      end
+      it { is_expected.to eq(["HEAD", "2.0.0", Time.gm(2020, 12, 28, 3)]) }
     end
   end
 
@@ -326,9 +70,9 @@ describe GitHubChangelogGenerator::Generator do
   end
 
   describe "#sort_tags_by_date" do
-    let(:time1) { Time.now }
-    let(:time2) { Time.now }
-    let(:time3) { Time.now }
+    let(:time1) { Time.at(1) }
+    let(:time2) { Time.at(2) }
+    let(:time3) { Time.at(3) }
 
     before(:all) do
       @generator = GitHubChangelogGenerator::Generator.new
@@ -347,13 +91,13 @@ describe GitHubChangelogGenerator::Generator do
       let(:tags) { tags_from_strings %w[valid_tag1 valid_tag2 valid_tag3] }
 
       it { is_expected.to be_a_kind_of(Array) }
-      it { is_expected.to match_array(tags.reverse!) }
+      it { is_expected.to eq(tags.reverse) }
     end
     context "sort sorted tags" do
       let(:tags) { tags_from_strings %w[valid_tag3 valid_tag2 valid_tag1] }
 
       it { is_expected.to be_a_kind_of(Array) }
-      it { is_expected.to match_array(tags) }
+      it { is_expected.to eq(tags) }
     end
   end
 end

@@ -2,57 +2,20 @@
 
 module GitHubChangelogGenerator
   class Generator
-    # fetch, filter tags, fetch dates and sort them in time order
     def fetch_and_filter_tags
-      since_tag
-      due_tag
+      tags = @fetcher.fetch_all_tags
+      raise ChangelogGeneratorError, "Duplicate tag in the GitHub response. Retry with a stable tag list." if tags.uniq { |tag| tag.fetch("name") }.size != tags.size
 
-      included = filter_included_tags(@fetcher.fetch_all_tags)
-      selected = filter_excluded_tags(included)
-      # When a regex isolates one release, hidden tags still determine the
-      # previous comparison point and which PRs have already shipped.
-      isolate_release = single_release_filter?(selected)
-      history = isolate_release ? included : selected
-      fetch_tags_dates(history)
-      @sorted_tags   = sort_tags_by_date(history)
-      @filtered_tags = get_filtered_tags(@sorted_tags)
-      @tag_section_mapping = build_tag_section_mapping(@filtered_tags, isolate_release ? selected : @filtered_tags)
-
-      @filtered_tags
+      @selection.validate_names!(tags)
+      fetch_tags_dates(tags)
+      @sorted_tags = sort_tags_by_date(tags)
+      @release_pairs = @selection.pairs(@sorted_tags)
     end
 
-    # @param [Array] section_tags are the tags that need a subsection output
-    # @param [Array] filtered_tags is the list of filtered tags ordered from newest -> oldest
-    # @return [Hash] key is the tag to output, value is an array of [Left Tag, Right Tag]
-    # PRs to include in this section will be >= [Left Tag Date] and <= [Right Tag Date]
-    # rubocop:disable Style/For -- for allows us to be more concise
-    def build_tag_section_mapping(section_tags, filtered_tags)
-      tag_mapping = {}
-      for i in 0..(section_tags.length - 1)
-        tag = section_tags[i]
-
-        # Don't create section header for the "since" tag
-        next if since_tag && tag["name"] == since_tag
-
-        # Don't create a section header for the first tag in between_tags
-        next if options[:between_tags] && tag == section_tags.last
-
-        # Don't create a section header for excluded tags
-        next unless filtered_tags.include?(tag)
-
-        older_tag = section_tags[i + 1]
-        tag_mapping[tag] = [older_tag, tag]
-      end
-      tag_mapping
-    end
-    # rubocop:enable Style/For
-
-    # Sort all tags by date, newest to oldest
+    # Commit timestamps can be identical (especially for multiple names
+    # pointing at one commit). Break ties by descending tag name.
     def sort_tags_by_date(tags)
-      puts "Sorting tags..." if options[:verbose]
-      tags.sort_by! do |x|
-        get_time_of_tag(x)
-      end.reverse!
+      tags.sort_by { |tag| [get_time_of_tag(tag), tag.fetch("name")] }.reverse
     end
 
     # Returns date for given GitHub Tag hash
@@ -74,161 +37,51 @@ module GitHubChangelogGenerator
       end
     end
 
-    # Detect link, name and time for specified tag.
-    #
-    # @param [Hash] newer_tag newer tag. Can be nil, if it's Unreleased section.
-    # @return [Array] link, name and time of the tag
-    def detect_link_tag_time(newer_tag)
-      # if tag is nil - set current time
-      newer_tag_time = newer_tag.nil? ? Time.new.getutc : get_time_of_tag(newer_tag)
+    def detect_link_tag_time(tag)
+      return [tag["name"], tag["name"], get_time_of_tag(tag)] if tag
 
-      # if it's future release tag - set this value
-      if newer_tag.nil? && options[:future_release]
-        newer_tag_name = options[:future_release]
-        newer_tag_link = options[:future_release]
-      else
-        # put unreleased label if there is no name for the tag
-        newer_tag_name = newer_tag.nil? ? options[:unreleased_label] : newer_tag["name"]
-        newer_tag_link = newer_tag.nil? ? "HEAD" : newer_tag_name
-      end
-      [newer_tag_link, newer_tag_name, newer_tag_time]
-    end
-
-    # @return [Object] try to find newest tag using #Reader and :base option if specified otherwise returns nil
-    def since_tag
-      @since_tag ||= options.fetch(:since_tag) { version_of_first_item }
-    end
-
-    def due_tag
-      @due_tag ||= options.fetch(:due_tag, nil)
-    end
-
-    def version_of_first_item
-      return unless File.file?(options[:base].to_s)
-
-      sections = GitHubChangelogGenerator::Reader.new.read(options[:base])
-      sections.first["version"] if sections && sections.any?
-    end
-
-    # Return tags after filtering tags in lists provided by option: --exclude-tags
-    #
-    # @return [Array]
-    def get_filtered_tags(all_tags)
-      filtered_tags = filter_since_tag(all_tags)
-      filter_due_tag(filtered_tags)
-    end
-
-    # @param [Array] all_tags all tags
-    # @return [Array] filtered tags according :since_tag option
-    def filter_since_tag(all_tags)
-      return all_tags unless (tag = since_tag)
-
-      raise ChangelogGeneratorError, "Error: can't find tag #{tag}, specified with --since-tag option." if all_tags.none? { |t| t["name"] == tag }
-
-      if (idx = all_tags.index { |t| t["name"] == tag })
-        all_tags[0..idx]
-      else
-        []
-      end
-    end
-
-    # @param [Array] all_tags all tags
-    # @return [Array] filtered tags according :due_tag option
-    def filter_due_tag(all_tags)
-      return all_tags unless (tag = due_tag)
-
-      idx = all_tags.index { |t| t["name"] == tag }
-      raise ChangelogGeneratorError, "Error: can't find tag #{tag}, specified with --due-tag option." unless idx
-
-      all_tags[(idx + 1)..]
-    end
-
-    # @param [Array] all_tags all tags
-    # @return [Array] filtered tags according to :include_tags_regex option
-    def filter_included_tags(all_tags)
-      if options[:include_tags_regex]
-        regex = Regexp.new(options[:include_tags_regex])
-        all_tags.select { |tag| regex =~ tag["name"] }
-      else
-        all_tags
-      end
-    end
-
-    # @param [Array] all_tags all tags
-    # @return [Array] filtered tags according :exclude_tags or :exclude_tags_regex option
-    def filter_excluded_tags(all_tags)
-      if options[:exclude_tags]
-        apply_exclude_tags(all_tags)
-      elsif options[:exclude_tags_regex]
-        apply_exclude_tags_regex(all_tags)
-      else
-        all_tags
-      end
+      [options[:branch] || "HEAD", options[:next] || options[:unreleased_label], Time.new.getutc]
     end
 
     private
 
-    # Change only the compare link. Issue date windows must stay disjoint.
-    def comparison_tag(previous, current)
-      return previous unless current && options[:compare_link]
+    # Comparison ancestry is independent of the chronological issue window.
+    def comparison_ref(previous, current)
+      return pending_ref(previous) unless current
+      return previous ? previous["name"] : @fetcher.oldest_commit&.[]("sha") unless current["commit"]
 
       ancestors = current["shas_in_tag"]
-      return previous unless ancestors
-
-      if ancestors.empty? && current["commit"]
-        # A maintenance tag outside the release branch can still have a
-        # tagged parent in the commit already fetched for its date.
+      if ancestors.empty?
         commit = @fetcher.fetch_commit(current["commit"]["sha"])
         ancestors = commit.fetch("parents", []).map { |parent| parent["sha"] }
       end
-      return previous if ancestors.include?(previous.dig("commit", "sha"))
+      return root_ref(ancestors) unless previous
 
-      index = @filtered_tags.index(current)
-      @filtered_tags.drop(index + 1).find { |tag| ancestors.include?(tag.dig("commit", "sha")) } || previous
+      comparison_tag(previous, current, ancestors)
     end
 
-    def single_release_filter?(selected)
-      return false if since_tag || due_tag || options[:unreleased_only] || options[:exclude_tags]
+    def pending_ref(previous)
+      return @fetcher.oldest_commit&.[]("sha") unless previous
+      return previous["name"] unless previous["commit"]
 
-      options[:exclude_tags_regex] && selected.one?
+      on_branch = @sorted_tags.find { |tag| @fetcher.branch_commit?(tag.dig("commit", "sha")) }
+      on_branch&.fetch("name") || @fetcher.oldest_commit&.[]("sha")
     end
 
-    def apply_exclude_tags(all_tags)
-      if options[:exclude_tags].is_a?(Regexp)
-        filter_tags_with_regex(all_tags, options[:exclude_tags], "--exclude-tags")
-      else
-        filter_exact_tags(all_tags)
-      end
+    def root_ref(ancestors)
+      sha = @fetcher.oldest_commit&.[]("sha")
+      sha if sha && ancestors.include?(sha)
     end
 
-    def apply_exclude_tags_regex(all_tags)
-      regex = Regexp.new(options[:exclude_tags_regex])
-      filter_tags_with_regex(all_tags, regex, "--exclude-tags-regex")
-    end
+    def comparison_tag(previous, current, ancestors)
+      return previous["name"] if ancestors.include?(previous.dig("commit", "sha"))
 
-    def filter_tags_with_regex(all_tags, regex, regex_option_name)
-      warn_if_nonmatching_regex(all_tags, regex, regex_option_name)
-      all_tags.reject { |tag| regex =~ tag["name"] }
-    end
+      older = @sorted_tags.drop(@sorted_tags.index(current) + 1)
+      ancestor = older.find { |tag| ancestors.include?(tag.dig("commit", "sha")) }
+      return ancestor["name"] if ancestor
 
-    def filter_exact_tags(all_tags)
-      options[:exclude_tags].each do |tag|
-        warn_if_tag_not_found(all_tags, tag)
-      end
-      all_tags.reject { |tag| options[:exclude_tags].include?(tag["name"]) }
-    end
-
-    def warn_if_nonmatching_regex(all_tags, regex, regex_option_name)
-      return if all_tags.any? { |t| regex.match?(t["name"]) }
-
-      Helper.log.warn "Warning: unable to reject any tag, using regex "\
-                      "#{regex.inspect} in #{regex_option_name} option."
-    end
-
-    def warn_if_tag_not_found(all_tags, tag)
-      return if all_tags.any? { |t| t["name"] == tag }
-
-      Helper.log.warn("Warning: can't find tag #{tag}, specified with --exclude-tags option.")
+      Helper.log.warn "Omitting a comparison with no known tagged ancestor. Check --branch."
+      nil
     end
   end
 end

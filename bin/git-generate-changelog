@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-require_relative "../lib/github_changelog_generator"
-GitHubChangelogGenerator::ChangelogGenerator.new.run
+require_relative "../lib/github_changelog_generator/cli"
+GitHubChangelogGenerator::CLI.run

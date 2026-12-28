@@ -13,243 +13,223 @@
   <a href="https://github.com/github-changelog-generator/github-changelog-generator/actions/workflows/test.yml"><img alt="Ruby CI" src="https://github.com/github-changelog-generator/github-changelog-generator/actions/workflows/test.yml/badge.svg"></a>
 </p>
 
-[Quick start](#quick-start) · [Release notes](#release-notes) · [GitHub Actions](#github-actions) · [Configuration](#configuration) · [Large repositories](#large-repositories) · [Troubleshooting](#troubleshooting)
-
-Each release links to its tag and comparison view. Labels group changes into sections,
-milestones assign issues to releases, and pull requests credit their authors.
-See [this project's changelog](CHANGELOG.md) for a complete example.
+[Quick start](#quick-start) · [Selecting releases](#selecting-releases) · [Configuration](#configuration) · [Manual](man/git-generate-changelog.md) · [Migrating from 1.25.0](MIGRATING.md)
 
 ## Quick start
 
-Install [Ruby](https://www.ruby-lang.org/en/documentation/installation/) 3.0 or later
-and the [GitHub CLI](https://cli.github.com/). Run these commands in a clone of
-your repository with a GitHub remote. Skip `gh auth login` if already signed in.
+**Release candidate 2.0.0.rc1.** These commands target this checkout.
+For the published 1.25.0 interface see the [previous README](https://github.com/github-changelog-generator/github-changelog-generator/blob/v1.25.0/README.md).
+
+Use Ruby 3.0 or later. To try the preview locally, build and install the gem
+from this checkout in an isolated Ruby environment.
 
 ```sh
-gem install github_changelog_generator
-gh auth login
+gem build github_changelog_generator.gemspec
+gem install ./github_changelog_generator-2.0.0.rc1.gem --no-document
+github_changelog_generator --version
+```
+
+In the repository you want to document, run the following. If you already
+use the GitHub CLI, you can reuse its token for the same GitHub host.
+
+```sh
 export CHANGELOG_GITHUB_TOKEN="$(gh auth token)"
-github_changelog_generator --output CHANGELOG.preview.md
+github_changelog_generator --latest
+github_changelog_generator --all --pending -o CHANGELOG.preview.md
 ```
 
-Review the preview before running `github_changelog_generator` without `--output`.
-The default command writes **CHANGELOG.md** and replaces any existing content.
-To preserve handwritten entries, see [Migrating from a manual changelog](#migrating-from-a-manual-changelog).
+Both `github_changelog_generator` and `git-generate-changelog` work.
+Git users can also run `git generate-changelog`. The generator reads your
+GitHub remote, or you can set `--repo OWNER/REPO`. Review project settings
+before using a token. Use `--no-config` to ignore the project file.
 
-You can also specify the owner and repository explicitly.
+**Markdown goes to stdout by default.** Warnings and progress go to stderr.
+Use `-o FILE` to replace a file only when generation succeeds. Avoid shell
+redirection to an existing changelog, as the shell truncates it before launch.
+You can use `-o -` to request stdout explicitly. Choose a regular file
+separate from the history, configuration and CA bundle. Output symlinks
+are rejected.
+
+## Selecting releases
+
+A release is a Git tag on GitHub. The generator does not publish anything.
+With no project settings, choose one of these commands.
+
+| Goal | Command |
+| --- | --- |
+| All tagged releases | `git generate-changelog` |
+| All releases plus pending changes | `git generate-changelog --all --pending` |
+| Latest release | `git generate-changelog --latest` |
+| Latest three releases | `git generate-changelog --latest 3` |
+| Exactly one tag | `git generate-changelog --tag v2` |
+| Include both endpoints | `git generate-changelog --from v1 --through v3` |
+| Exclude both endpoints | `git generate-changelog --after v1 --before v3` |
+| After v1 up to and including v3 | `git generate-changelog --after v1 --through v3` |
+| Unreleased changes only | `git generate-changelog --pending` |
+| Draft notes before tagging v4 | `git generate-changelog --next v4 -o notes.md` |
+| Full history with a named draft | `git generate-changelog --all --next v4 -o CHANGELOG.md` |
+
+Choose `--all`, `--latest [N]`, `--tag TAG` or a range. Omit either end
+of a range to leave it open. Add `--pending` or `--next TAG` to any tagged
+selection. Used alone, either one shows only pending changes.
+This also works before the first tag. Empty pending
+entries are omitted. A named draft is dated even if empty and links to HEAD
+or the requested branch. Once the tag exists, switch to `--tag`.
+
+Use `--help` for one screen of examples. For details, try these commands.
 
 ```sh
-github_changelog_generator -u OWNER -p REPO --output changes.md
+git generate-changelog --help releases
+git generate-changelog --help items
+git generate-changelog --help all
+man "$(gem contents github_changelog_generator | grep '/git-generate-changelog[.]1$')"
 ```
 
-### GitHub token
+### What belongs to a tag?
 
-Without the GitHub CLI, supply a [personal access token](https://github.com/settings/tokens)
-through the `CHANGELOG_GITHUB_TOKEN` environment variable. Give it read access to
-the repository's contents, issues and pull requests. Keep tokens out of commands,
-configuration files and version control.
+Tags sort by the tagged commit's committer timestamp, newest first.
+Ties use descending tag names. Names are exact strings, including `0` and `1`.
+For issues the time window is **after the previous tag, through this tag**.
+Pending issues start after the newest repository tag, even when it is hidden.
+PRs use the oldest tag known to contain their merge commit. A direct match
+with a tag's commit counts even outside the loaded branch. A merge found
+only on the selected branch goes into pending changes.
+Closed milestones with matching names can override assignment.
 
-GitHub.com [limits unauthenticated REST requests](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
-to 60 per hour per IP address. Even a public repository can require multiple pages of results.
-
-## Release notes
-
-Suppose the latest tag is `v1.0.0` and you're preparing `v1.1.0`. Before creating
-the new tag, use `--future-release` to name the unreleased section.
+`--branch` loads one branch's history (the repository default if omitted).
+All tags remain eligible. For a maintenance series, select that branch and
+filter the displayed tag names. The generator cannot infer every merge on
+other branches or identify cherry-picks by their commit messages.
+Tagged comparisons use the newest known earlier tagged ancestor, or an
+eligible starting commit for the first tag. A comparison without a known
+base is omitted. Pending comparisons start at the newest tag on the loaded
+branch, falling back to its oldest loaded commit. These links do not change
+issue windows.
 
 ```sh
-github_changelog_generator --since-tag v1.0.0 --future-release v1.1.0 --output notes.md
+git generate-changelog --latest 3 --match-tags '^v' --ignore-tags 'rc|beta'
+git generate-changelog --tag v2 --include-labels bug --unlabeled none
+git generate-changelog --branch stable --after v1
 ```
 
-Review `notes.md`. Once you've pushed the new tag, publish the reviewed notes
-with [GitHub CLI](https://cli.github.com/manual/gh_release_create).
+- `--match-tags` and `--ignore-tags` are Ruby regular expressions applied
+  to tag names. Exclusion wins. Hidden tags still bound comparisons, date
+  windows, milestones and PRs. Hiding an RC does not roll its items into the
+  next release.
+- `--latest N` counts matching tags. `--skip-empty` then removes empty
+  entries without adding older releases. A missing tag, empty range or
+  completely empty result fails and leaves the output file intact.
+- `--include-labels` and `--exclude-labels` operate on GitHub issues and PRs.
+  Choose `--items prs` to keep merged PRs and release summaries.
+- If a required GitHub request fails, generation stops. A missing closing
+  event or a 404 for its referenced commit falls back to the issue's close
+  time. A PR with no confirmed tag, branch or rebase match can be omitted
+  with a warning. Review warnings before publishing your notes.
+
+### Keeping older notes
+
+The generator reads `HISTORY.md` only when asked. No heading sets a boundary.
+For notes that already cover v1, specify that boundary separately.
 
 ```sh
-gh release create v1.1.0 --verify-tag --title v1.1.0 --notes-file notes.md
+git generate-changelog --after v1 --history HISTORY.md -o preview.md
 ```
 
-For a changelog of all published releases, use `--no-unreleased`.
-Use `--unreleased-only` for a preview of changes since the latest tag.
-
-For the latest tagged release in the selected range, use `--latest` (since
-v1.25.0). This skips Unreleased and the base file, even if the project
-configuration selects `unreleased-only`. Later flags can override the shortcut.
-
-```sh
-github_changelog_generator --latest --output latest.md
-```
-
-The longer form remains available and works with v1.24.x defaults.
-
-```sh
-github_changelog_generator --last-tags 1 --no-unreleased --base "" --output latest.md
-```
-
-Use `--last-tags 3 --skip-empty-releases` to show the three most recent
-nonempty tagged releases in the selected range. Hidden tags still determine
-comparison links and issue boundaries. Unreleased changes, an explicit
-`--future-release` and entries appended from `--base` do not count toward
-the limit. These options limit output and do not reduce API requests.
-
-## GitHub Actions
-
-Add these permissions to a job that checks out your repository and sets up Ruby.
-The generation step only needs read access.
-
-```yaml
-permissions:
-  contents: read
-  issues: read
-  pull-requests: read
-```
-
-Append this step to the job's `steps` list. It writes a preview in the runner's
-workspace for a later step to review or upload as an artifact.
-
-```yaml
-- name: Generate changelog
-  env:
-    CHANGELOG_GITHUB_TOKEN: ${{ github.token }}
-  run: |
-    gem install github_changelog_generator --version 1.25.0 --no-document
-    github_changelog_generator --output CHANGELOG.preview.md
-```
+Use a separate UTF-8 history file. A matching generated header, preamble and
+credit are stripped from the old wrapper. Other content is preserved, including
+duplicate release headings if you select tags already present in your notes.
 
 ## Configuration
 
-Use `github_changelog_generator --help` for examples and common
-options. Use `github_changelog_generator --help-all` for the full list grouped
-by topic. Before v1.25.0, `--help` lists all options.
-
-Put project defaults in `.github_changelog_generator` in the working directory.
-Command-line options take precedence.
+`.github_changelog_generator` in the working directory supplies defaults.
+Use `--config FILE` for another file or `--no-config` to bypass it.
+Use long names without `--`. Write one setting per line, without shell quotes.
 
 ```ini
-unreleased=false
-issue-line-body=true
-exclude-labels=duplicate,question,invalid,wontfix,internal
+repo=owner/project
+latest=3
+exclude-labels=duplicate,question,invalid,wontfix
+issue-links=true
+sections={"bugs":{"prefix":"**Repairs:**"},"docs":{"prefix":"**Docs:**","labels":["docs"]}}
 ```
 
-This example lists published releases only, includes the first line of each
-description and sets the list of labels to exclude.
+CLI or Rake settings override the file. The file overrides built-in defaults.
+A new tagged or pending selection replaces the **entire** selection from the
+file. For example, `--pending` above means pending only. Use `--all --pending`
+to include all matching tags. Repeat both range bounds when overriding a range.
+Filters, history and formatting are independent. When a file supplies tag
+filters, use `--no-config` for a pending-only command. Lists and JSON objects
+replace whole values. Duplicate keys or competing modes are errors.
 
-In v1.25.0, the configuration file also accepts `summary-label`,
-`deprecated-label`, `removed-label` and `security-label`. Existing `-prefix`
-names still work. Set `front-matter-json={"layout":"post"}` to convert JSON to
-YAML just like the CLI option `--front-matter`. The existing configuration keys
-`front-matter` and `frontmatter` keep their previous behavior, including literal JSON.
+Set `github-api`, `github-site`, `ssl-ca-file`, `commit-cache` and `history`
+directly on the command line, in Rake or in a file you reviewed and selected
+with `--config FILE`. The automatically discovered file rejects these keys.
+Only the CLI and Rake can choose the output or configuration file.
 
-To load trusted Ruby extensions, pass `--require file1.rb,file2.rb` explicitly
-or set `config.require = ["file1.rb", "file2.rb"]` in the Rake task.
-A project configuration file cannot enable Ruby extensions.
-
-To use a Markdown file as a multiline header, pass its contents as one
-quoted argument in a POSIX shell. Include the title in the file.
-
-```sh
-github_changelog_generator --header-label "$(cat HEADER.md)" --output preview.md
-```
-
-### Conflicting options
-
-The generator warns on standard error when one setting overrides another.
-These combinations keep their existing behavior in scripts and configuration files.
-
-| Setting | Ignored when this setting is active |
-| --- | --- |
-| `--exclude-tags` | `--exclude-tags-regex` |
-| `--configure-sections` | `--add-sections` |
-| `--unreleased-only` | `--no-unreleased`, `--last-tags` |
-| `--no-unreleased` without `--unreleased-only` | `--future-release` |
-
-### Dates and pull requests
-
-- `--issue-line-date` prefixes each issue with its closing date and each PR with
-  its merge date. Both use `--date-format`. Summary bodies stay as written.
-- `--date-offset=-08:00` shifts displayed dates, including release headings,
-  without changing release boundaries. This is a fixed offset with no daylight
-  saving adjustment. Dates default to UTC.
-- `--sort-prs-by-merge-date` lists PRs newest first within each section.
-  Ties use the higher PR number first. Issue order stays the same.
-- `--exclude-pr-authors 'octocat,dependabot[bot]'` skips PRs by those logins
-  (case-insensitive). Quote the list in your shell if it contains brackets.
-- `--no-issue-links` keeps the issue and PR numbers as plain text. Author,
-  label and release links are separate.
-
-### Labels and milestones
-
-- Use `bug` and `enhancement` to group fixes and improvements.
-- Assign an issue to a milestone named exactly like a tag to place it in that release.
-- To include a release summary, create an issue with the summary in its body,
-  label it `release-summary`, assign the matching milestone and close it.
-
-Add a maintenance section with this line in `.github_changelog_generator`.
-
-```ini
-add-sections={"maintenance":{"prefix":"**Project maintenance**","labels":["maintenance"]}}
-```
-
-Use `configure-sections` to replace the section definitions. See the
-[advanced examples](https://github.com/github-changelog-generator/github-changelog-generator/wiki/Advanced-change-log-generation-examples)
-for more ways to customize the output.
-
-### GitHub Enterprise Server
-
-Use a token for the same host and set both the web and API URLs.
-
-```sh
-github_changelog_generator -u OWNER -p REPO \
-  --github-site https://github.example.com \
-  --github-api https://github.example.com/api/v3/
-```
-
-### Docker
-
-To run the gem in a temporary Ruby container, export `CHANGELOG_GITHUB_TOKEN`
-first and replace `OWNER` and `REPO`. Only the generated Markdown is redirected
-to the host.
-
-```sh
-docker run --rm -e CHANGELOG_GITHUB_TOKEN ruby:3.3 \
-  sh -ec '
-    gem install github_changelog_generator --no-document >&2
-    github_changelog_generator -u OWNER -p REPO --output /tmp/changes.md >&2
-    cat /tmp/changes.md
-  ' \
-  > CHANGELOG.preview.md
-```
+The `sections` object can edit built-in groups or add new ones. Set
+`"defaults":false` to replace the built-in rules. The first matching rule
+wins. Issues and merged PRs matching the `summary` rule remain eligible in
+every `--items` mode. Label and author filters still apply. See
+[the manual](man/git-generate-changelog.md) for label defaults, milestones,
+formatting and all option types.
 
 ### Rake task
 
-Configure the task in your `Rakefile`:
-
 ```ruby
-require 'github_changelog_generator/task'
+require "github_changelog_generator/task"
 
-GitHubChangelogGenerator::RakeTask.new :changelog do |config|
-  config.user = 'username'
-  config.project = 'project-name'
-  config.since_tag = '0.1.14'
-  config.future_release = '0.2.0'
+GitHubChangelogGenerator::RakeTask.new :changelog do |task|
+  task.repo = "owner/project"
+  task.latest = 3
+  task.pending = true
+  task.exclude_pr_authors = ["dependabot[bot]"]
+  task.output = "preview.md"
 end
 ```
 
-The task reads `.github_changelog_generator` from the working directory.
-Settings in the Rakefile take precedence, including explicit `false` values.
-Set `config.config_file = "release.conf"` to select another file or
-`config.config_file = false` to skip file loading.
+Set `task.config = "release.conf"` or `task.no_config = true` to choose
+how to read the project file. Rake uses the same checks and output defaults.
 
-## Migrating from a manual changelog
+### Ruby API
 
-Save the existing entries as a UTF-8 file named `HISTORY.md`. The generator
-automatically appends that file after the new entries. For files that are
-not valid UTF-8, it tries Ruby's default external encoding and converts the
-notes to UTF-8. Use `--base` to select another file.
-Use `--no-base` (since v1.25.0) or `--base ""` to skip it.
-For example, if the last handwritten release was `v1.0.0`, run
+Use a fresh generator for each run. To get a Markdown string in memory,
+pass the parsed options to `Generator`.
+
+```ruby
+require "github_changelog_generator"
+
+args = %w[--no-config --repo owner/project --latest]
+options = GitHubChangelogGenerator::Parser.parse_options(args)
+markdown = GitHubChangelogGenerator::Generator.new(options).compound_changelog
+```
+
+For CLI-style output, call `GitHubChangelogGenerator::ChangelogGenerator.new(args).run`.
+Rescue `GitHubChangelogGenerator::ParserError` and
+`GitHubChangelogGenerator::ChangelogGeneratorError` for input and generation
+failures. Help and version are executable commands. Internal option hashes,
+fetchers and renderer objects may change.
+
+## GitHub Actions
+
+To test this branch after checkout and Ruby setup, use the bundled executable.
+
+```yaml
+- name: Preview changes
+  env:
+    CHANGELOG_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  run: bundle exec github_changelog_generator --all --pending -o CHANGELOG.preview.md
+```
+
+### GitHub Enterprise Server
+
+Use a token for the target host and specify both HTTPS URLs. Omit credentials,
+query strings and fragments from the URLs. For a private CA, pass
+`--ssl-ca-file PATH` or set `SSL_CA_FILE`.
 
 ```sh
-github_changelog_generator --since-tag v1.0.0 --base HISTORY.md --output CHANGELOG.preview.md
+github_changelog_generator --repo OWNER/REPO \
+  --github-site https://github.example.com \
+  --github-api https://github.example.com/api/v3/
 ```
 
 ## Large repositories
@@ -259,16 +239,14 @@ github_changelog_generator --since-tag v1.0.0 --base HISTORY.md --output CHANGEL
 To generate only the entries after a release and reduce GitHub API requests, run
 
 ```sh
-github_changelog_generator --since-tag v1.19.1 --incremental --output changes.md
+github_changelog_generator --after v1.19.1 --incremental --output changes.md
 ```
 
-To keep older entries, use `--base HISTORY.md` with the latest published release
-at the top. The generator can infer the starting tag from that heading.
-Without a starting tag, it fetches the usual event history.
+To keep older entries, pass `--history HISTORY.md` separately.
 
 `--incremental` skips event lookups for issues last updated before the tag.
 For pull requests, it also checks that the tag contains the merge commit.
-Items assigned to a milestone in the selected range are retained when milestone
+Items assigned to a milestone that matches a tag are retained when milestone
 filtering is enabled. The generator still loads tags, commits and closed item lists.
 
 The optimization assumes that closing commits are dated no later than the
@@ -277,11 +255,11 @@ future-dated closing commits.
 
 ### Commit cache
 
-Pass `--commit-cache .changelog-commits` to reuse individual full-SHA commit
+Pass `--commit-cache "$HOME/.cache/changelog-commits"` to reuse individual full-SHA commit
 lookups between runs. The cache keeps responses for up to 24 hours and scopes
 them to the API endpoint, repository and credentials. Use a private directory
 for cache data from private repositories. Commit lists are refreshed because
-branch history can change. The commit cache can be used with or without HTTP caching.
+branch history can change. Disk caching is off by default.
 
 ## Troubleshooting
 

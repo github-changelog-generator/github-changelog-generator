@@ -30,24 +30,21 @@ describe GitHubChangelogGenerator::OctoFetcher do
 
     it "discards partial comments when a later page is missing" do
       allow(next_page).to receive(:get).and_return(
-        instance_double(Sawyer::Response, data: nil, rels: {})
+        instance_double(Sawyer::Response, status: 200, data: nil, rels: {})
       )
 
-      fetcher.fetch_comments_async([pr])
-
-      expect(pr["comments"]).to eq([])
-      expect(pr["comments_incomplete"]).to be(true)
+      expect { fetcher.fetch_comments_async([pr]) }.to raise_error(GitHubChangelogGenerator::ChangelogGeneratorError, /issue_comments/)
+      expect(pr).not_to have_key("comments")
     end
 
     it "keeps complete comment pages in order" do
       allow(next_page).to receive(:get).and_return(
-        instance_double(Sawyer::Response, data: [{ body: "newer comment" }], rels: {})
+        instance_double(Sawyer::Response, status: 200, data: [{ body: "newer comment" }], rels: {})
       )
 
       fetcher.fetch_comments_async([pr])
 
       expect(pr["comments"]).to eq([{ "body" => "older comment" }, { "body" => "newer comment" }])
-      expect(pr["comments_incomplete"]).to be(false)
     end
   end
 
@@ -136,17 +133,17 @@ describe GitHubChangelogGenerator::OctoFetcher do
     end
 
     context "when raises Octokit::Unauthorized" do
-      it "aborts" do
-        expect(fetcher).to receive(:sys_abort).with("Error: wrong GitHub token")
-        fetcher.send(:check_github_response) { raise(Octokit::Unauthorized) }
+      it "reports authentication failure without exiting the host process" do
+        expect { fetcher.send(:check_github_response) { raise Octokit::Unauthorized } }
+          .to raise_error(GitHubChangelogGenerator::ChangelogGeneratorError, /401/)
       end
     end
 
     context "when raises Octokit::Forbidden" do
-      it "aborts without retrying" do
+      it "reports a permission failure without retrying" do
         expect(fetcher).not_to receive(:sleep)
-        expect(fetcher).to receive(:sys_abort).with("Exceeded retry limit")
-        fetcher.send(:check_github_response) { raise(Octokit::Forbidden) }
+        expect { fetcher.send(:check_github_response) { raise Octokit::Forbidden } }
+          .to raise_error(GitHubChangelogGenerator::ChangelogGeneratorError, /403/)
       end
     end
   end
@@ -195,7 +192,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
       allow(client).to receive(:tags).and_raise(Octokit::NotFound)
 
       expect { fetcher.fetch_all_tags }.to raise_error(
-        SystemExit, %r{github-changelog-generator/changelog_test.*404.*private.*token}i
+        GitHubChangelogGenerator::ChangelogGeneratorError, %r{github-changelog-generator/changelog_test.*404.*private.*token}i
       )
     end
 
@@ -205,13 +202,13 @@ describe GitHubChangelogGenerator::OctoFetcher do
       allow(fetcher).to receive(:client).and_return(client)
       expect(client).to receive(:tags).once
       allow(client).to receive(:last_response).and_return(
-        instance_double(Sawyer::Response, status: 200, data: [{ name: "v2" }], rels: { next: next_page })
+        instance_double(Sawyer::Response, status: 200, data: [{ name: "v2", commit: { sha: "b" } }], rels: { next: next_page })
       )
       allow(next_page).to receive(:get).and_return(
-        instance_double(Sawyer::Response, data: [{ name: "v1" }], rels: {})
+        instance_double(Sawyer::Response, status: 200, data: [{ name: "v1", commit: { sha: "a" } }], rels: {})
       )
 
-      expect(fetcher.fetch_all_tags).to eq([{ "name" => "v2" }, { "name" => "v1" }])
+      expect(fetcher.fetch_all_tags.map { |tag| tag["name"] }).to eq(%w[v2 v1])
     end
 
     context "when github_fetch_tags returns tags" do
@@ -250,7 +247,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
       allow(fetcher).to receive(:commits).and_return(commits)
     end
 
-    context "when --since-commit excludes some parents" do
+    context "when the branch graph lacks some parents" do
       let(:commits) do
         [
           { sha: "0", parents: [{ sha: "missing" }, { sha: "1" }] },
@@ -291,7 +288,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
       end
 
       it "should raise Unauthorized error" do
-        expect { fetcher.github_fetch_tags }.to raise_error SystemExit, "Error: wrong GitHub token"
+        expect { fetcher.github_fetch_tags }.to raise_error GitHubChangelogGenerator::ChangelogGeneratorError, /401/
       end
     end
 
@@ -363,17 +360,20 @@ describe GitHubChangelogGenerator::OctoFetcher do
       last_page = instance_double(Sawyer::Relation, href: "https://api.github.com/issues?page=3")
       first = instance_double(Sawyer::Response, status: 200, data: [{ number: 1 }], rels: { last: last_page })
       allow(fetcher).to receive(:client).and_return(client)
-      allow(client).to receive(:last_response).and_return(first)
+      last_response = first
+      allow(client).to receive(:last_response) { last_response }
       allow(client).to receive(:issues).and_return(first.data)
       completed = []
       allow(client).to receive(:issues).with(anything, hash_including(page: 2)) do
         sleep 0.01
         completed << 2
-        [{ number: 2 }]
+        last_response = instance_double(Sawyer::Response, status: 200, data: [{ number: 2 }])
+        last_response.data
       end
       allow(client).to receive(:issues).with(anything, hash_including(page: 3)) do
         completed << 3
-        [{ number: 3 }]
+        last_response = instance_double(Sawyer::Response, status: 200, data: [{ number: 3 }])
+        last_response.data
       end
 
       issues, = fetcher.fetch_closed_issues_and_pr

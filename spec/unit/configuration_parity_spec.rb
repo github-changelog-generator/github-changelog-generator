@@ -1,52 +1,82 @@
 # frozen_string_literal: true
 
-require "stringio"
+require "github_changelog_generator/cli"
 
 module GitHubChangelogGenerator
-  RSpec.describe "Configuration compatibility" do
-    def from_file(contents)
-      Parser.default_options.tap { |options| ParserFile.new(options, StringIO.new(contents)).parse! }
+  RSpec.describe "Configuration parity" do
+    around do |example|
+      Dir.mktmpdir { |dir| Dir.chdir(dir) { example.run } }
     end
 
-    it "accepts CLI headings and their original internal names" do
-      %w[summary deprecated removed security].each do |name|
-        key = :"#{name}_prefix"
-        expect(from_file("#{name}-label=Heading")[key]).to eq("Heading")
-        expect(from_file("#{name}-label=1")[key]).to eq("1")
-        expect(from_file("#{name}_prefix=Legacy")[key]).to eq("Legacy")
+    it "parses CLI and file settings through the same schema" do
+      file = <<~FILE
+        repo=org/repo
+        latest=2
+        skip-empty=true
+        match-tags=^v
+        front-matter-json={"layout":"post","published":false}
+        sections={"bugs":{"prefix":"Bugs"}}
+        exclude-labels=won't fix,duplicate
+        issue-links=false
+        date-offset=-08:00
+      FILE
+      File.write(ParserFile::DEFAULT, file)
+      cli = Parser.parse_options(["--repo", "org/repo", "--no-config", "--latest", "2", "--skip-empty", "--match-tags", "^v",
+                                  "--front-matter-json", '{"layout":"post","published":false}', "--sections", '{"bugs":{"prefix":"Bugs"}}',
+                                  "--exclude-labels", "won't fix,duplicate", "--no-issue-links", "--date-offset=-08:00"])
+      expect(Parser.parse_options([]).to_hash).to eq(cli.to_hash.except(:no_config))
+      expect(cli[:frontmatter]).to include("layout: post", "published: false")
+      expect(Parser.parse_options(["--no-config", "--repo", "org/repo", "--preamble", "{}"])[:frontmatter]).to eq("{}")
+    end
+
+    it "replaces the entire selection and retains independent file settings" do
+      File.write(ParserFile::DEFAULT, "repo=org/repo\nfrom=v1\nthrough=v3\npending=true\nignore-tags=beta\nskip-empty=true\n")
+      expect do
+        values = Parser.parse_options(%w[--latest --no-skip-empty]).to_hash
+        expect(values).to include(latest: 1, ignore_tags: /beta/, skip_empty: false)
+        expect(values.keys & Settings::SELECTION).to eq([:latest])
+      end.to output(/replaces the project release selection/).to_stderr
+    end
+
+    it "validates conflicts across sources without overriding settings by accident" do
+      File.write(ParserFile::DEFAULT, "repo=org/repo\npreamble=notes\n")
+      expect { Parser.parse_options(%w[--front-matter-json {}]) }.to raise_error(ParserError, /--preamble/)
+    end
+
+    it "requires a reviewed file for endpoints, certificates, history and commit storage" do
+      File.write("history.md", "Notes")
+      { "github-api" => "https://git.example.com/api/v3/", "github_site" => "https://git.example.com",
+        "ssl-ca-file" => "ca.pem", "commit-cache" => "commits", "history" => "history.md" }.each do |name, value|
+        File.write(ParserFile::DEFAULT, "repo=org/repo\n#{name}=#{value}\n")
+        expect { Parser.parse_options([]) }.to raise_error(ParserError, /line 2.*--config/)
+        options = Parser.parse_options(["--config", ParserFile::DEFAULT])
+        expect(options[name.tr("-", "_").to_sym]).to eq(value)
+      end
+      expect(File).not_to exist("commits")
+    end
+
+    it "never accepts output or a nested config directive from an explicit file" do
+      %w[output config no-config].each do |name|
+        File.write("settings", "#{name}=value")
+        expect { Parser.parse_options(%w[--config settings]) }.to raise_error(ParserError, /command line or in Rake/)
       end
     end
 
-    it "treats numeric tag names as strings and still parses boolean switches" do
-      options = from_file("since-tag=0\ndue-tag=1\nfuture-release=1\nunreleased=0\npull-requests=yes\n")
-      expect(options.to_hash).to include(since_tag: "0", due_tag: "1", future_release: "1", unreleased: false, pulls: true)
+    it "requires HTTPS endpoints without credentials, query strings or fragments" do
+      %w[--github-site --github-api].each do |name|
+        %w[http://host.test https://user@host.test https://host.test/?key=value https://host.test/#fragment].each do |url|
+          expect { Parser.parse_options([name, url]) }.to raise_error(ParserError, /HTTPS/)
+        end
+      end
     end
 
-    it "formats JSON object front matter exactly like the CLI and preserves literal forms" do
-      json = '{"layout":"post","published":false}'
-      cli = {}
-      ArgvParser.new(cli).parse!(["--front-matter", json])
-      expect(from_file("front-matter-json=#{json}")[:frontmatter]).to eq(cli[:frontmatter])
-      expect(from_file("front-matter=#{json}")[:frontmatter]).to eq(json)
-      expect(from_file("front_matter=#{json}")[:frontmatter]).to eq(json)
-      expect { from_file("front-matter-json={bad}") }.to raise_error(ParserError, /line #1/)
-      expect(from_file("frontmatter=#{json}")[:frontmatter]).to eq(json)
-      expect(from_file("front-matter={literal}")[:frontmatter]).to eq("{literal}")
-      expect(from_file("front-matter=Résumé")[:frontmatter]).to eq("Résumé")
-    end
-
-    it "never executes Ruby from an automatically loaded project file" do
-      options = from_file("require=demo.rb")
-      expect { options.load_custom_ruby_files }.to raise_error(ArgumentError, /--require/)
-      ArgvParser.new(options).parse!(%w[--require one.rb,two.rb])
-      expect(options[:require]).to eq(%w[one.rb two.rb])
-    end
-
-    it "documents every CLI switch and negation in the manual" do
-      manual = File.read(File.expand_path("../../man/git-generate-changelog.md", __dir__))
-      documented = manual.scan(/^  (?:-\w, )?(--(?:\[no-\])?[a-z-]+)/).flatten
-      switches = ArgvParser.new.parser.to_s.scan(/^ +(?:-\w, )?(--(?:\[no-\])?[a-z-]+)/).flatten
-      expect(documented).to match_array(switches)
+    it "does not load a project file for help, version or --no-config" do
+      File.write(ParserFile::DEFAULT, "token=SECRET")
+      expect do
+        CLI.run(%w[--help])
+        CLI.run(%w[--version])
+      end.to output(/Usage:.*Version:/m).to_stdout
+      expect(Parser.parse_options(%w[--no-config --repo owner/project])[:user]).to eq("owner")
     end
   end
 end

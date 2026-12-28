@@ -18,7 +18,7 @@ module GitHubChangelogGenerator
         closed = [{ "number" => 1, "merged_at" => "first" }, { "number" => 2, "merged_at" => nil },
                   { "number" => 3, "merged_at" => "third" }]
         allow_any_instance_of(OctoFetcher).to receive(:fetch_closed_pull_requests).and_return(closed)
-        candidates = [3, 2, 1, 4, 5].map { |number| { "number" => number } }
+        candidates = [3, 2, 1, 5].map { |number| { "number" => number } }
         candidates.last["merged_at"] = "known"
 
         result = generator.filter_merged_pull_requests(candidates)
@@ -170,8 +170,8 @@ module GitHubChangelogGenerator
       describe "#find_issues_to_add" do
         let(:issues) { [issue] }
         let(:tag_name) { nil }
-        let(:filtered_tags) { [] }
-        before { generator.instance_variable_set(:@filtered_tags, filtered_tags) }
+        let(:sorted_tags) { [] }
+        before { generator.instance_variable_set(:@sorted_tags, sorted_tags) }
 
         subject { generator.find_issues_to_add(issues, tag_name) }
 
@@ -183,7 +183,7 @@ module GitHubChangelogGenerator
 
         context "milestone title not in the filtered tags" do
           let(:issue) { { "milestone" => { "title" => "a title" } } }
-          let(:filtered_tags) { [{ "name" => "another name" }] }
+          let(:sorted_tags) { [{ "name" => "another name" }] }
 
           it { is_expected.to be_empty }
         end
@@ -191,7 +191,7 @@ module GitHubChangelogGenerator
         context "milestone title matches the tag name" do
           let(:tag_name) { "tag name" }
           let(:issue) { { "milestone" => { "title" => tag_name } } }
-          let(:filtered_tags) { [{ "name" => tag_name }] }
+          let(:sorted_tags) { [{ "name" => tag_name }] }
 
           it { is_expected.to contain_exactly(issue) }
         end
@@ -222,7 +222,7 @@ module GitHubChangelogGenerator
           let(:issue) { { "milestone" => { "title" => milestone_name } } }
 
           it "is filtered" do
-            generator.instance_variable_set(:@filtered_tags, [{ "name" => milestone_name }])
+            generator.instance_variable_set(:@sorted_tags, [{ "name" => milestone_name }])
             expect { generator.remove_issues_in_milestones(issues) }.to change { issues }.to([])
           end
         end
