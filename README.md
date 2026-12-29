@@ -82,12 +82,14 @@ This also works before the first tag. Empty pending
 entries are omitted. A named draft is dated even if empty and links to HEAD
 or the requested branch. Once the tag exists, switch to `--tag`.
 
-Use `--help` for one screen of examples. For details, try these commands.
+Use `github_changelog_generator --help` for one screen of examples. Run
+the executable directly for topic help. Git can intercept `--help` after
+a subcommand and try to open a system manual instead.
 
 ```sh
-git generate-changelog --help releases
-git generate-changelog --help items
-git generate-changelog --help all
+github_changelog_generator --help releases
+github_changelog_generator --help items
+github_changelog_generator --help all
 man "$(gem contents github_changelog_generator | grep '/git-generate-changelog[.]1$')"
 ```
 

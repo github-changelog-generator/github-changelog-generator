@@ -33,6 +33,17 @@ module GitHubChangelogGenerator
       end
     end
 
+    it "calls the executable directly for README help topics so Git cannot intercept --help" do
+      readme = File.expand_path("../../README.md", __dir__)
+      commands = File.readlines(readme).grep(/^(?:git generate-changelog|git-generate-changelog|github_changelog_generator) --help /)
+      expect(commands).not_to be_empty
+      commands.each do |command|
+        executable, *args = Shellwords.split(command)
+        expect(%w[github_changelog_generator git-generate-changelog]).to include(executable)
+        expect(help(*args)).to start_with("Usage:")
+      end
+    end
+
     it "shows every switch once in the right topic and the full list" do
       full = help("--help", "all")
       expect(full.lines.map { |line| line.chomp.size }.max).to be <= 80
