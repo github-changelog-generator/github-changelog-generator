@@ -17,15 +17,15 @@
 
 ## Quick start
 
-**Release candidate 2.0.0.rc1.** These commands target this checkout.
+**Version 2.0.0 from source.** These commands target this checkout.
 For the published 1.25.0 interface see the [previous README](https://github.com/github-changelog-generator/github-changelog-generator/blob/v1.25.0/README.md).
 
-Use Ruby 3.0 or later. To try the preview locally, build and install the gem
-from this checkout in an isolated Ruby environment.
+Use Ruby 3.0 or later. Build and install the local gem in an isolated
+Ruby environment.
 
 ```sh
 gem build github_changelog_generator.gemspec
-gem install ./github_changelog_generator-2.0.0.rc1.gem --no-document
+gem install ./github_changelog_generator-2.0.0.gem --no-document
 github_changelog_generator --version
 ```
 
@@ -240,9 +240,16 @@ github_changelog_generator --repo OWNER/REPO \
 
 ## Large repositories
 
+The generator reads the selected branch in batches and indexes its commits
+once. `--latest` limits the output. Older tags and commits are still needed
+to assign changes to the right release. A closed milestone with a matching
+tag already determines an issue's release, so the generator skips that
+issue's event lookup. The displayed date still comes from the issue's
+close time.
+
 ### Incremental generation
 
-To generate only the entries after a release and reduce GitHub API requests, run
+To generate only the entries after a release with fewer GitHub API requests, run
 
 ```sh
 github_changelog_generator --after v1.19.1 --incremental --output changes.md

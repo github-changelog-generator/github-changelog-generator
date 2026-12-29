@@ -79,7 +79,10 @@ commit counts even if that tag is outside the loaded branch history.
 Unresolved merges use GitHub events, the release branch and rebase comments.
 Untagged merges confirmed on the selected branch go into pending changes.
 PRs without a confirmed match can be omitted with a warning.
-Closed milestones matching a tag can override normal assignment.
+A closed milestone matching a tag can override normal assignment. An issue
+assigned this way needs no closing event lookup. Its displayed date is
+still the close time. When two tags point to the same commit, the earlier
+one in release order owns the shared issue window.
 
 All tags participate, including hidden, empty and out-of-range ones.
 Only the selected branch's history is loaded. Use `--branch` to follow a
@@ -325,10 +328,14 @@ Zero means success. Nonzero means invalid input, an empty or reversed range,
 a missing tag, no matching tags, no entries to write, or a generation error.
 An explicit output file is replaced only after successful rendering and writing.
 Choose a regular file separate from the history, project file and CA bundle.
-Symbolic links are rejected as output. Required GitHub request failures stop
+Symbolic links are rejected as output. The generator checks for concurrent
+edits and uses a temporary lock directory beside the output for the final
+check and rename. If the file changed during generation, review it and retry.
+Shell redirection can truncate a file before the program starts.
+
+Failed requests for required GitHub data and incomplete pages stop
 generation. If a closing event is absent or its referenced commit returns
 404, the issue's close time is used.
-Shell redirection can truncate a file before the program starts.
 
 ## SEE ALSO
 
