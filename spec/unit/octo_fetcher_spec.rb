@@ -18,7 +18,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
   describe "#fetch_comments_async" do
     let(:client) { instance_double(Octokit::Client) }
     let(:pr) { { "number" => 123 } }
-    let(:next_page) { instance_double(Sawyer::Relation) }
+    let(:next_page) { instance_double(Sawyer::Relation, href: "https://api.github.com/items?page=2") }
 
     before do
       allow(fetcher).to receive(:client).and_return(client)
@@ -198,7 +198,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
 
     it "requests the first page only once and keeps the following page" do
       client = instance_double(Octokit::Client)
-      next_page = instance_double(Sawyer::Relation)
+      next_page = instance_double(Sawyer::Relation, href: "https://api.github.com/items?page=2")
       allow(fetcher).to receive(:client).and_return(client)
       expect(client).to receive(:tags).once
       allow(client).to receive(:last_response).and_return(
@@ -310,15 +310,19 @@ describe GitHubChangelogGenerator::OctoFetcher do
   end
 
   describe "#fetch_closed_issues_and_pr" do
+    def closed_issue(number)
+      { number: number, title: "Change", labels: [], closed_at: Time.utc(2026), html_url: "https://example.org/#{number}" }
+    end
+
     it "keeps closed issues and makes no Discussions request by default" do
-      issue = { number: 37, state_reason: "completed" }
+      issue = closed_issue(37).merge(state_reason: "completed")
       expect(fetcher).to receive(:iterate_pages).once.with(anything, "issues", any_args).and_yield([issue])
 
-      expect(fetcher.fetch_closed_issues_and_pr.first).to eq([{ "number" => 37, "state_reason" => "completed" }])
+      expect(fetcher.fetch_closed_issues_and_pr.first).to contain_exactly(hash_including("number" => 37, "state_reason" => "completed"))
     end
 
     it "keeps ambiguous matches even when the discussion filter is enabled" do
-      original = { number: 37, title: "Repeated", user: { id: 7 }, created_at: Time.utc(2020, 12, 24) }
+      original = closed_issue(37).merge(title: "Repeated", user: { id: 7 }, created_at: Time.utc(2020, 12, 24))
       runner = described_class.new(options.merge(exclude_converted_issues: true))
       allow(runner).to receive(:iterate_pages).with(anything, "issues", any_args).and_yield([original, original.merge(number: 38)])
       allow(runner).to receive(:iterate_pages).with(anything, "get", any_args).and_yield([original.merge(number: 185)])
@@ -328,7 +332,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
 
     it "filters converted issues across discussion pages only when requested" do
       created = Time.utc(2020, 12, 24, 5, 25, 47)
-      original = { number: 37, title: "Encrypt with age", user: { id: 7 }, created_at: created, body: "Example" }
+      original = closed_issue(37).merge(title: "Encrypt with age", user: { id: 7 }, created_at: created, body: "Example")
       issues = [original, original.merge(number: 38, created_at: created + 1),
                 original.merge(number: 39, user: { id: 8 }), original.merge(number: 40, pull_request: {}),
                 original.merge(number: 41, title: "Another issue", body: nil)]
@@ -344,21 +348,21 @@ describe GitHubChangelogGenerator::OctoFetcher do
 
     it "stops fetching pages at max_issues" do
       client = instance_double(Octokit::Client, issues: [])
-      next_page = instance_double(Sawyer::Relation)
+      next_page = instance_double(Sawyer::Relation, href: "https://api.github.com/items?page=2")
       capped_fetcher = described_class.new(options.merge(max_issues: 1))
       allow(capped_fetcher).to receive(:client).and_return(client)
       allow(client).to receive(:last_response).and_return(
-        instance_double(Sawyer::Response, status: 200, data: [{ number: 1 }], rels: { next: next_page })
+        instance_double(Sawyer::Response, status: 200, data: [closed_issue(1)], rels: { next: next_page })
       )
 
       issues, = capped_fetcher.fetch_closed_issues_and_pr
-      expect(issues).to eq([{ "number" => 1 }])
+      expect(issues.map { |issue| issue["number"] }).to eq([1])
     end
 
     it "fetches numbered pages concurrently and keeps API order" do
       client = instance_double(Octokit::Client)
       last_page = instance_double(Sawyer::Relation, href: "https://api.github.com/issues?page=3")
-      first = instance_double(Sawyer::Response, status: 200, data: [{ number: 1 }], rels: { last: last_page })
+      first = instance_double(Sawyer::Response, status: 200, data: [closed_issue(1)], rels: { last: last_page })
       allow(fetcher).to receive(:client).and_return(client)
       last_response = first
       allow(client).to receive(:last_response) { last_response }
@@ -367,12 +371,12 @@ describe GitHubChangelogGenerator::OctoFetcher do
       allow(client).to receive(:issues).with(anything, hash_including(page: 2)) do
         sleep 0.01
         completed << 2
-        last_response = instance_double(Sawyer::Response, status: 200, data: [{ number: 2 }])
+        last_response = instance_double(Sawyer::Response, status: 200, data: [closed_issue(2)])
         last_response.data
       end
       allow(client).to receive(:issues).with(anything, hash_including(page: 3)) do
         completed << 3
-        last_response = instance_double(Sawyer::Response, status: 200, data: [{ number: 3 }])
+        last_response = instance_double(Sawyer::Response, status: 200, data: [closed_issue(3)])
         last_response.data
       end
 
@@ -424,13 +428,13 @@ describe GitHubChangelogGenerator::OctoFetcher do
   describe "#fetch_closed_pull_requests" do
     it "stops before the next page when all candidates were found" do
       client = instance_double(Octokit::Client, pull_requests: [])
-      next_page = instance_double(Sawyer::Relation)
+      next_page = instance_double(Sawyer::Relation, href: "https://api.github.com/items?page=2")
       allow(fetcher).to receive(:client).and_return(client)
       allow(client).to receive(:last_response).and_return(
-        instance_double(Sawyer::Response, status: 200, data: [{ number: 1 }, { number: 2 }], rels: { next: next_page })
+        instance_double(Sawyer::Response, status: 200, data: [{ number: 1 }, { number: 2, merged_at: nil }], rels: { next: next_page })
       )
 
-      expect(fetcher.fetch_closed_pull_requests([2])).to eq([{ "number" => 2 }])
+      expect(fetcher.fetch_closed_pull_requests([2])).to eq([{ "number" => 2, "merged_at" => nil }])
     end
 
     context "when API call is valid", vcr: { cassette_name: "pulls", record: :none } do

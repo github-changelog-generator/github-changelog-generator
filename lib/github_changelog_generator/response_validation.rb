@@ -1,0 +1,53 @@
+# frozen_string_literal: true
+
+module GitHubChangelogGenerator
+  # Validate fields used for attribution and rendering before filtering can
+  # turn a missing value into an apparently successful partial changelog.
+  module ResponseValidation
+    private
+
+    def validate_tag!(tag)
+      return if text?(tag["name"]) && tag["commit"].is_a?(Hash) && text?(tag["commit"]["sha"])
+
+      raise ChangelogGeneratorError, "Incomplete GitHub tag data."
+    end
+
+    def validate_issue!(issue)
+      raise ChangelogGeneratorError, "Missing GitHub issue closing date." unless issue["closed_at"].is_a?(Time)
+      raise ChangelogGeneratorError, "Incomplete GitHub issue data." unless issue["number"].is_a?(Integer) && text?(issue["title"]) && text?(issue["html_url"])
+      raise ChangelogGeneratorError, "Incomplete GitHub issue labels." unless valid_labels?(issue["labels"])
+      raise ChangelogGeneratorError, "Incomplete GitHub issue milestone." unless valid_milestone?(issue["milestone"])
+      raise ChangelogGeneratorError, "Invalid GitHub issue body." unless issue["body"].nil? || issue["body"].is_a?(String)
+    end
+
+    def valid_labels?(labels)
+      labels.is_a?(Array) && labels.all? { |label| label.is_a?(Hash) && text?(label["name"]) }
+    end
+
+    def valid_milestone?(milestone)
+      milestone.nil? || (milestone.is_a?(Hash) && text?(milestone["title"]) && %w[open closed].include?(milestone["state"]))
+    end
+
+    def validate_pull!(pull)
+      merged = pull["merged_at"]
+      sha = pull["merge_commit_sha"]
+      return if pull.key?("merged_at") && (merged.nil? || merged.is_a?(Time)) && (sha.nil? || text?(sha))
+
+      raise ChangelogGeneratorError, "Incomplete GitHub pull request data."
+    end
+
+    def text?(value)
+      value.is_a?(String) && !value.empty?
+    end
+
+    def validate_branch_commit!(record, graph)
+      commit = record[:commit]
+      author = commit[:author] if commit.respond_to?(:to_hash)
+      parents = record[:parents]
+      return if text?(record[:sha]) && author.respond_to?(:to_hash) && author[:date].is_a?(Time) && parents.is_a?(Array) &&
+                parents.all? { |parent| parent.respond_to?(:to_hash) && graph.key?(parent[:sha]) }
+
+      raise ChangelogGeneratorError, "Incomplete GitHub commit history."
+    end
+  end
+end

@@ -156,6 +156,51 @@ module GitHubChangelogGenerator
       expect_failure(/pagination/)
     end
 
+    it "does not follow a skipped, repeated or off-site events page" do
+      ["#{base}/issues/1/events?page=3", "#{base}/issues/1/events?page=1", "https://other.example.com/events?page=2"].each do |url|
+        respond_with("issues/1/events", [{ event: "labeled" }], link: %(<#{url}>; rel="next"))
+        request = stub_request(:get, url).to_return(status: 500)
+        expect_failure(/pagination/)
+        expect(request).not_to have_been_requested
+      end
+    end
+
+    it "rejects overlapping issue pages before requesting events" do
+      respond_with("issues", [issue], link: %(<#{base}/issues?page=2>; rel="next"))
+      respond_with("issues?page=2", [issue])
+      expect_failure(/duplicate.*issue/i)
+      expect(WebMock).not_to have_requested(:get, %r{/issues/1/events})
+    end
+
+    it "rejects malformed fields with generation errors before rendering" do
+      [issue.except(:title), issue.except(:number), issue.except(:html_url), issue.except(:labels),
+       issue.merge(labels: [{}]), issue.merge(milestone: {}), issue.merge(closed_at: "invalid")].each do |bad|
+        respond_with("issues", [bad])
+        expect_failure(/GitHub issue/)
+      end
+    end
+
+    it "rejects a non-date merge status instead of publishing the PR" do
+      respond_with("issues", [pull])
+      respond_with("pulls", [{ number: 2, merged_at: false, merge_commit_sha: sha }])
+      expect_failure(/pull request/i)
+    end
+
+    it "rejects malformed tag details without leaking a Ruby type error" do
+      [{ name: 123, commit: { sha: sha } }, { name: "v1", commit: "missing" }].each do |tag|
+        respond_with("tags", [tag])
+        expect_failure(/tag data/)
+      end
+    end
+
+    it "rejects duplicate commits and gaps in the loaded branch" do
+      record = { sha: sha, parents: [], commit: { author: { date: date }, committer: { date: date } } }
+      [[], [record, record], [record.merge(parents: [{ sha: other }])], [record.merge(commit: false)]].each do |history|
+        respond_with("commits", history)
+        expect_failure(/commit history/)
+      end
+    end
+
     it "does not cache part of a branch history when a later page fails" do
       respond_with("commits", [{ sha: sha, parents: [], commit: { author: { date: date } } }],
                    link: %(<#{base}/commits?page=2>; rel="last"))
