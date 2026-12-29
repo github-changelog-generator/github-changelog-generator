@@ -40,6 +40,22 @@ module GitHubChangelogGenerator
       value.is_a?(String) && !value.empty?
     end
 
+    # The same cached SHA may date a closing event, date a tag or supply
+    # the parents for a comparison outside the selected branch.
+    def complete_commit?(record, sha)
+      return false unless record.is_a?(Hash) && record["sha"] == sha && valid_commit_dates?(record["commit"])
+
+      parents = record["parents"]
+      parents.is_a?(Array) && parents.all? { |parent| parent.is_a?(Hash) && text?(parent["sha"]) }
+    end
+
+    def valid_commit_dates?(commit)
+      commit.is_a?(Hash) && %w[author committer].all? do |role|
+        person = commit[role]
+        person.is_a?(Hash) && person["date"].is_a?(Time)
+      end
+    end
+
     def validate_branch_commit!(record, graph)
       commit = record[:commit]
       author = commit[:author] if commit.respond_to?(:to_hash)

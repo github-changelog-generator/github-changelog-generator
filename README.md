@@ -50,6 +50,12 @@ You can use `-o -` to request stdout explicitly. Choose a regular file
 separate from the history, configuration and CA bundle. Output symlinks
 are rejected.
 
+If the output changes during generation, review the file and retry. For
+`-o CHANGELOG.md`, the generator briefly creates a `.CHANGELOG.md.lock`
+directory beside the file to coordinate the final check and rename. If a run
+was interrupted, remove the empty lock directory only after confirming that
+no other writer is active.
+
 ## Selecting releases
 
 A release is a Git tag on GitHub. The generator does not publish anything.

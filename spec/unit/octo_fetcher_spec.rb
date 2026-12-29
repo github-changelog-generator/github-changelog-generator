@@ -507,8 +507,13 @@ describe GitHubChangelogGenerator::OctoFetcher do
   end
 
   describe "#fetch_commit" do
+    let(:sha) { "a" * 40 }
+    let(:date) { Time.utc(2026, 1, 1) }
+    let(:commit) { { sha: sha, parents: [], commit: { author: { date: date }, committer: { date: date } } } }
+    let(:response) { instance_double(Sawyer::Response, status: 200) }
+    let(:client) { instance_double(Octokit::Client, api_endpoint: "https://api.github.com", last_response: response) }
+
     it "leaves individual commit lookup failures to the caller" do
-      client = instance_double(Octokit::Client)
       allow(fetcher).to receive_messages(client: client, commits: [])
       allow(client).to receive(:commit).and_raise(Octokit::NotFound)
 
@@ -516,26 +521,39 @@ describe GitHubChangelogGenerator::OctoFetcher do
     end
 
     it "reuses a successful lookup outside the fetched branch history" do
-      client = instance_double(Octokit::Client)
       allow(fetcher).to receive_messages(client: client, commits: [])
-      expect(client).to receive(:commit).with("github-changelog-generator/changelog_test", "abc").once
-                                        .and_return({ sha: "abc" })
+      expect(client).to receive(:commit).with("github-changelog-generator/changelog_test", sha).once.and_return(commit)
 
-      expect(Array.new(2) { fetcher.fetch_commit("abc") }).to eq([{ "sha" => "abc" }, { "sha" => "abc" }])
+      expect(Array.new(2) { fetcher.fetch_commit(sha)["sha"] }).to eq([sha, sha])
+    end
+
+    it "retries a lookup on the same fetcher after a mismatched SHA or incomplete metadata" do
+      allow(fetcher).to receive_messages(client: client, commits: [])
+      bad = [commit.merge(sha: "b" * 40), commit.merge(parents: [nil]), commit.except(:parents),
+             commit.merge(commit: { author: { date: false }, committer: { date: date } })]
+      allow(client).to receive(:commit).and_return(*bad, commit)
+      bad.size.times do
+        expect { fetcher.fetch_commit(sha) }.to raise_error(GitHubChangelogGenerator::ChangelogGeneratorError, /commit data/)
+      end
+      expect(fetcher.fetch_commit(sha)["sha"]).to eq(sha)
+    end
+
+    it "refreshes a cached commit with incomplete data" do
+      runner = described_class.new(options.merge(commit_cache: "cache"))
+      allow(runner).to receive_messages(client: client, commits: [], read_cached_commit: { "sha" => sha })
+      expect(client).to receive(:commit).with(anything, sha).and_return(commit)
+      expect(runner).to receive(:write_cached_commit).with(anything, hash_including("sha" => sha, "parents" => []))
+      expect(runner.fetch_commit(sha).dig("commit", "author", "date")).to eq(date)
     end
 
     it "shares full-SHA lookups across runs with the same credentials only" do
       Dir.mktmpdir do |dir|
-        sha = "a" * 40
-        date = Time.utc(2026, 1, 1)
-        commit = { sha: sha, commit: { author: { date: date } } }
-        client = instance_double(Octokit::Client, api_endpoint: "https://api.github.com")
         expect(client).to receive(:commit).with(anything, sha).twice.and_return(commit)
 
         %w[token-a token-a token-b].each do |token|
           runner = described_class.new(options.merge(commit_cache: dir, token: token))
           allow(runner).to receive_messages(client: client, commits: [])
-          expect(runner.fetch_commit(sha)).to eq("sha" => sha, "commit" => { "author" => { "date" => date } })
+          expect(runner.fetch_commit(sha).dig("commit", "author", "date")).to eq(date)
         end
       end
     end

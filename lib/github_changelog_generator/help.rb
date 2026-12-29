@@ -39,11 +39,12 @@ module GitHubChangelogGenerator
 
     def self.render(topic = nil)
       return SHORT unless topic
-      raise ParserError, "Unknown help topic. Try --help releases or --help all." unless topic == "all" || Settings::TOPICS.key?(topic)
+
+      topics = topic == "all" ? Settings::TOPICS : Settings::TOPICS.slice(topic)
+      raise ParserError, "Unknown help topic. Try --help releases or --help all." if topics.empty?
 
       lines = [USAGE, "Use --help for examples. LIST values are comma-separated."]
       lines << "Set endpoints, CA, commit cache and history via CLI, Rake or --config." if %w[all files fetch].include?(topic)
-      topics = topic == "all" ? Settings::TOPICS : Settings::TOPICS.slice(topic)
       topics.each do |name, options|
         lines << "" << name.capitalize
         lines << RELEASES if name == "releases"

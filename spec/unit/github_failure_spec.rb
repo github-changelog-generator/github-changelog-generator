@@ -123,8 +123,10 @@ module GitHubChangelogGenerator
       respond_with("tags", [{ name: "broken" }])
       expect_failure(/tag data/)
       respond_with("tags", [{ name: "v2", commit: { sha: other } }])
-      respond_with("commits/#{other}", { sha: other, commit: {} })
-      expect_failure(/tag commit date/)
+      [{}, { committer: false }].each do |metadata|
+        respond_with("commits", [{ sha: other, parents: [], commit: metadata.merge(author: { date: date }) }])
+        expect_failure(/tag commit date/)
+      end
     end
 
     it "rejects incomplete ancestry instead of treating an unknown parent list as a root" do
@@ -135,7 +137,26 @@ module GitHubChangelogGenerator
     it "rejects a malformed closing commit instead of treating it as a 404" do
       respond_with("issues/1/events", [{ event: "closed", commit_id: other }])
       respond_with("commits/#{other}", { sha: other, commit: {} })
-      expect_failure(/closing commit date/)
+      expect_failure(/commit data/)
+    end
+
+    it "does not publish or cache a partial response from an individual commit lookup" do
+      respond_with("issues/1/events", [{ event: "closed", commit_id: other }])
+      commit = { sha: other, parents: [], commit: { author: { date: date }, committer: { date: date } } }
+      Dir.mktmpdir do |cache|
+        args.concat(["--commit-cache", cache])
+        respond_with("commits/#{other}", commit, status: 206)
+        expect_failure(/commit data/)
+        respond_with("commits/#{other}", commit)
+        expect { ChangelogGenerator.new(args).run }.to output(/Wrote/).to_stderr
+        expect(WebMock).to have_requested(:get, "#{base}/commits/#{other}").twice
+      end
+    end
+
+    it "rejects malformed metadata in a tag outside the branch" do
+      respond_with("tags", [{ name: "v2", commit: { sha: other } }])
+      respond_with("commits/#{other}", { sha: other, commit: { committer: false } })
+      expect_failure(/commit data/)
     end
 
     it "uses the loaded branch for a pending merge even with an empty event list" do

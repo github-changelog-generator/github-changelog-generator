@@ -197,10 +197,10 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     def fetch_date_of_tag(tag)
       raise ChangelogGeneratorError, "Empty GitHub commit history for a tagged repository." if commits.empty?
 
-      date = fetch_commit(tag["commit"]["sha"]).dig("commit", "committer", "date")
-      raise ChangelogGeneratorError, "Missing GitHub tag commit date." unless date.is_a?(Time)
+      committer = fetch_commit(tag["commit"]["sha"]).dig("commit", "committer")
+      raise ChangelogGeneratorError, "Missing GitHub tag commit date." unless committer.is_a?(Hash) && committer["date"].is_a?(Time)
 
-      date
+      committer["date"]
     end
 
     # Fetch commit for specified event
@@ -297,22 +297,25 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     end
 
     def lookup_commit(commit_id)
-      key = commit_cache_key(commit_id) if @options[:commit_cache] && /\A[0-9a-f]{40}\z/.match?(commit_id)
+      key = commit_cache_key(commit_id)
       cached = read_cached_commit(key) if key
-      return cached if cached
+      return cached if complete_commit?(cached, commit_id)
 
       commit = check_github_response { client.commit(user_project, commit_id) }
-      raise ChangelogGeneratorError, "Incomplete GitHub commit data." unless commit.respond_to?(:to_hash) && commit[:sha] == commit_id
+      data = stringify_keys_deep(commit.to_hash) if client.last_response&.status == 200 && commit.respond_to?(:to_hash)
+      raise ChangelogGeneratorError, "Incomplete GitHub commit data." unless complete_commit?(data, commit_id)
 
-      data = stringify_keys_deep(commit.to_hash)
       write_cached_commit(key, data) if key
       data
     end
 
     def commit_cache_key(sha)
+      return unless @options[:commit_cache] && /\A[0-9a-f]{40}\z/.match?(sha)
+
       token = @options[:token].presence || ENV[CHANGELOG_GITHUB_TOKEN]
       scope = [client.api_endpoint, user_project, token].join("\0")
-      "commit-v1/#{Digest::SHA256.hexdigest(scope)}/#{sha}"
+      # Older entries did not distinguish partial HTTP responses from 200.
+      "commit-v2/#{Digest::SHA256.hexdigest(scope)}/#{sha}"
     end
 
     def commit_cache

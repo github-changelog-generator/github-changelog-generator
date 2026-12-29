@@ -45,6 +45,12 @@ module GitHubChangelogGenerator
       end
     end
 
+    it "rejects an unknown help topic without printing partial help" do
+      expect do
+        expect { CLI.run(%w[--help release]) }.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+      end.to output("").to_stdout.and output(/Unknown help topic.*--help releases/).to_stderr
+    end
+
     it "recognizes only exact commands and settings" do
       [%w[--hel], %w[--help bogus], %w[--help all extra], %w[--version extra], %w[--lat], %w[--tag],
        %w[--output --latest], %w[--latest=], %w[--all=false], %w[--pending extra], %w[--foo], %w[--tag --latest]].each do |args|

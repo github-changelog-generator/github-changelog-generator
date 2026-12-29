@@ -21,18 +21,19 @@ module GitHubChangelogGenerator
     end
 
     def run
+      path = options[:output] if options.write_to_file?
+      original = output_state(path) if path
       log = generator.compound_changelog
-      return puts(log) unless options.write_to_file?
+      return puts(log) unless path
 
-      path = options[:output]
       # Keep the previous file intact even if rendering or writing fails.
       Tempfile.create(".changelog", File.dirname(path)) do |file|
         file.binmode
         file.write(log)
-        file.chmod(File.stat(path).mode & 0o777) if File.file?(path)
+        file.chmod(original[:mode]) if original
+        file.fsync
         file.close
-        Parser.validate_output!(options)
-        File.rename(file.path, path)
+        replace_output(file.path, path, original)
       end
       warn "Wrote #{File.absolute_path(path)}"
     rescue SystemCallError => e
@@ -42,5 +43,33 @@ module GitHubChangelogGenerator
     private
 
     attr_reader :generator, :options
+
+    # Serialize only the final check and rename, including the first write
+    # when there is no existing file to lock. Never remove another run's lock.
+    def replace_output(temporary, path, original)
+      lock = File.join(File.dirname(path), ".#{File.basename(path)}.lock")
+      Dir.mkdir(lock, 0o700)
+      begin
+        Parser.validate_output!(options)
+        raise ChangelogGeneratorError, "Output changed during generation. Review the file and retry." unless output_state(path) == original
+
+        File.rename(temporary, path)
+      ensure
+        Dir.rmdir(lock)
+      end
+    rescue Errno::EEXIST
+      raise ChangelogGeneratorError, "Output is locked. Check for another writer and retry."
+    end
+
+    # A long GitHub fetch can outlive an editor save or another generation.
+    # Check both the identity of the file and edits made in place.
+    def output_state(path)
+      stat = File.lstat(path)
+      return unless stat.file?
+
+      { dev: stat.dev, ino: stat.ino, size: stat.size, mtime: stat.mtime, ctime: stat.ctime, mode: stat.mode & 0o777 }
+    rescue Errno::ENOENT
+      nil
+    end
   end
 end
