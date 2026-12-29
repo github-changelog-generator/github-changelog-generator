@@ -35,8 +35,10 @@ RSpec.describe GitHubChangelogGenerator::Generator do
         generator.instance_variable_set(:@release_pairs, [])
         generator.instance_variable_set(:@sorted_tags, tags)
       end
-      allow(generator).to receive(:fetch_issues_and_pr)
-      allow(generator).to receive(:filter_issues_for_tags).and_return([[], []])
+      allow(generator).to receive(:fetch_issues_and_pr) do
+        generator.instance_variable_set(:@issues, [])
+        generator.instance_variable_set(:@pull_requests, [])
+      end
     end
 
     let(:tags) { [{ "name" => "v1" }] }

@@ -73,7 +73,7 @@ module GitHubChangelogGenerator
       )
       output = generate("--after", "v1")
       expect(fetcher).to have_received(:release_history).once
-      expect(requested.last).to eq([1, 2, 3, 4, 6, 7])
+      expect(requested.last).to eq([1, 2, 3, 6, 7])
       expect(output).not_to include("Item 5")
       expect(output).to include("Item 6", "Item 7")
     end
@@ -81,7 +81,7 @@ module GitHubChangelogGenerator
     it "keeps later merges, missing metadata, milestones and timestamps at the boundary" do
       full = generate("--after", "v1")
       fast = generate("--after", "v1", "--incremental")
-      expect(requested).to eq([[1, 2, 3, 4, 7], [2, 3, 4, 7]])
+      expect(requested).to eq([[1, 2, 3, 7], [2, 3, 7]])
       expect(fast).to include("Item 4", "Item 6", "Item 7")
       expect(fast).to eq(full)
     end
@@ -93,7 +93,7 @@ module GitHubChangelogGenerator
         full = generate("--after", "v1", "--history", file.path)
         expect(generate("--after", "v1", "--history", file.path, "--incremental")).to eq(full)
         expect(full).to include("Manual notes")
-        expect(requested.last).to eq([2, 3, 4, 7])
+        expect(requested.last).to eq([2, 3, 7])
       end
     end
 
@@ -235,7 +235,7 @@ module GitHubChangelogGenerator
 
     it "allows opting back into full event history" do
       generate("--after", "v1", "--no-incremental")
-      expect(requested.last).to eq([1, 2, 3, 4, 7])
+      expect(requested.last).to eq([1, 2, 3, 7])
     end
   end
 end

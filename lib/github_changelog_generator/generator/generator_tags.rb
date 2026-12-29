@@ -4,7 +4,8 @@ module GitHubChangelogGenerator
   class Generator
     def fetch_and_filter_tags
       tags = @fetcher.fetch_all_tags
-      raise ChangelogGeneratorError, "Duplicate tag in the GitHub response. Retry with a stable tag list." if tags.uniq { |tag| tag.fetch("name") }.size != tags.size
+      @tags_by_name = tags.to_h { |tag| [tag.fetch("name"), tag] }
+      raise ChangelogGeneratorError, "Duplicate tag in the GitHub response. Retry with a stable tag list." if @tags_by_name.size != tags.size
 
       @selection.validate_names!(tags)
       fetch_tags_dates(tags)

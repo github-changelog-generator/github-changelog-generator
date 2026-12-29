@@ -97,6 +97,19 @@ module GitHubChangelogGenerator
       expect(File.read("out.md")).to include("A fix")
     end
 
+    it "does not request merge details for an explicitly unmerged PR in the issue list" do
+      respond_with("issues", [issue, pull.merge(pull_request: { merged_at: nil }, title: "Declined")])
+      expect { ChangelogGenerator.new(args).run }.to output(/Wrote/).to_stderr
+      expect(File.read("out.md")).not_to include("Declined")
+      expect(WebMock).not_to have_requested(:get, %r{/pulls})
+    end
+
+    it "still needs merge details for a merged PR with a matching milestone" do
+      respond_with("issues", [pull.merge(pull_request: { merged_at: date }, milestone: { state: "closed", title: "v1" })])
+      respond_with("pulls", [])
+      expect_failure(/pull request/i)
+    end
+
     it "rejects a partial HTTP response even if the first page looks usable" do
       respond_with("issues", [issue], status: 206)
       expect_failure(/issues/)

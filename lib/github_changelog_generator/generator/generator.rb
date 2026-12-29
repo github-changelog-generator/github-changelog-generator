@@ -55,6 +55,9 @@ module GitHubChangelogGenerator
     end
 
     def generate_entries
+      chronological = @sorted_tags.reverse
+      @issues_by_tag = group_by_release(@issues) { |issue| issue_release(issue, chronological) }
+      @pulls_by_tag = group_by_release(@pull_requests) { |pr| pr["first_occurring_tag"] }
       entries = +""
       entries << generate_entry_between_tags(@sorted_tags.first, nil) if @selection.pending?
       @release_pairs.each { |older, newer| entries << generate_entry_between_tags(older, newer) }
@@ -67,7 +70,9 @@ module GitHubChangelogGenerator
     # @param [String] older_tag all issues before this tag date will be excluded. May be nil, if it's first tag
     # @param [String] newer_tag all issue after this tag will be excluded. May be nil for unreleased section
     def generate_entry_between_tags(older_tag, newer_tag)
-      filtered_issues, filtered_pull_requests = filter_issues_for_tags(newer_tag, older_tag)
+      name = newer_tag&.fetch("name")
+      filtered_issues = @issues_by_tag[name]
+      filtered_pull_requests = @pulls_by_tag[name]
 
       return +"" if newer_tag.nil? && !options[:next] && filtered_issues.empty? && filtered_pull_requests.empty?
 
@@ -76,25 +81,6 @@ module GitHubChangelogGenerator
       older_tag_name = comparison_ref(older_tag, newer_tag) if options[:compare_link]
 
       Entry.new(options).generate_entry_for_tag(filtered_pull_requests, filtered_issues, newer_tag_name, newer_tag_link, newer_tag_time, older_tag_name, tagged: !newer_tag.nil?)
-    end
-
-    # Filters issues and pull requests based on, respectively, `actual_date`
-    # and first tag containing the merge commit. `actual_date` is the detected form of
-    # `closed_at` based on merge event SHA commit times.
-    #
-    # @return [Array] filtered issues and pull requests
-    def filter_issues_for_tags(newer_tag, older_tag)
-      filtered_pull_requests = filter_by_tag(@pull_requests, newer_tag)
-      filtered_issues        = delete_by_time(@issues, "actual_date", older_tag, newer_tag)
-
-      newer_tag_name = newer_tag.nil? ? nil : newer_tag["name"]
-
-      if options[:filter_issues_by_milestone]
-        # delete excess irrelevant issues (according milestones). Issue #22.
-        filtered_issues = filter_by_milestone(filtered_issues, newer_tag_name, @issues)
-        filtered_pull_requests = filter_by_milestone(filtered_pull_requests, newer_tag_name, @pull_requests)
-      end
-      [filtered_issues, filtered_pull_requests]
     end
 
     # Fetches @pull_requests and @issues and filters them based on options.
@@ -112,8 +98,7 @@ module GitHubChangelogGenerator
       compare_releases = options[:compare_link] && @release_pairs&.any?
       @release_history = @fetcher.release_history(@sorted_tags) if @pull_requests.any? || compare_releases
       skip_previous_entries if options[:incremental]
-      fetch_events_for_issues_and_pr
-      detect_actual_closed_dates(@issues)
+      resolve_issue_dates_and_pr_events
       prs_left = add_first_occurring_tag_to_prs(@release_history, @pull_requests)
 
       # PRs in prs_left will be untagged, not in release branch, and not
@@ -124,7 +109,7 @@ module GitHubChangelogGenerator
     end
 
     def skip_previous_entries
-      boundary = @sorted_tags.find { |tag| tag["name"] == options[:after] }
+      boundary = @tags_by_name.fetch(options[:after])
 
       cutoff = get_time_of_tag(boundary)
       @issues.reject! { |issue| unchanged_before_tag?(issue, cutoff) }
@@ -139,7 +124,7 @@ module GitHubChangelogGenerator
 
     def unchanged_before_tag?(item, cutoff)
       milestone = item["milestone"]
-      return false if options[:filter_issues_by_milestone] && milestone && find_tag_for_milestone(milestone)
+      return false if options[:filter_issues_by_milestone] && milestone && @tags_by_name.key?(milestone["title"])
 
       updated = item["updated_at"]
       updated.is_a?(Time) && updated < cutoff

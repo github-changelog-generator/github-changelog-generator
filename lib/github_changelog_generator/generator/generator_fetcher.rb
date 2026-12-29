@@ -2,15 +2,18 @@
 
 module GitHubChangelogGenerator
   class Generator
-    # Fetch events for issues and pull requests without a confirmed tag.
-    def fetch_events_for_issues_and_pr
+    def resolve_issue_dates_and_pr_events
       # Only trust a listed merge SHA when it resolves to a tag. Otherwise
       # keep the event, release branch and rebase-comment fallbacks.
       unresolved = @pull_requests.reject { |pr| assign_merge_tag(@release_history, pr, pr["merge_commit_sha"]) }
-      items = @issues + unresolved
+      # A matched milestone fixes the release. The displayed line date
+      # always uses closed_at, so its closing event cannot change the output.
+      dated_issues = @issues.reject { |issue| milestone_tag(issue) }
+      items = dated_issues + unresolved
       $stderr.print "Fetching events for issues and PR: 0/#{items.count}\r" if options[:verbose]
 
       @fetcher.fetch_events_async(items) unless items.empty?
+      detect_actual_closed_dates(dated_issues)
     end
 
     # Async fetching of all tags dates

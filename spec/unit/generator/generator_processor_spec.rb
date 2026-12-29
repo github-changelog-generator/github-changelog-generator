@@ -14,6 +14,16 @@ module GitHubChangelogGenerator
         expect(generator.filter_merged_pull_requests([])).to eq([])
       end
 
+      it "skips only explicit null merge dates from embedded pull request data" do
+        candidates = [{ "number" => 1, "pull_request" => { "merged_at" => nil } },
+                      { "number" => 2, "pull_request" => {} },
+                      { "number" => 3, "pull_request" => { "merged_at" => Time.utc(2026) } }]
+        expect_any_instance_of(OctoFetcher).to receive(:fetch_closed_pull_requests).with([2, 3]).and_return(
+          [{ "number" => 2, "merged_at" => nil }, { "number" => 3, "merged_at" => Time.utc(2026), "merge_commit_sha" => "3" }]
+        )
+        expect(generator.filter_merged_pull_requests(candidates).map { |pr| pr["number"] }).to eq([3])
+      end
+
       it "keeps merged PRs in issue order and preserves dates missing from the response" do
         closed = [{ "number" => 1, "merged_at" => "first" }, { "number" => 2, "merged_at" => nil },
                   { "number" => 3, "merged_at" => "third" }]
@@ -167,63 +177,44 @@ module GitHubChangelogGenerator
         end
       end
 
-      describe "#find_issues_to_add" do
-        let(:issues) { [issue] }
-        let(:tag_name) { nil }
-        let(:sorted_tags) { [] }
-        before { generator.instance_variable_set(:@sorted_tags, sorted_tags) }
+      describe "#group_by_release" do
+        let(:ordinary) { { "labels" => [] } }
+        let(:pending) { { "labels" => [], "milestone" => { "title" => "other", "state" => "closed" } } }
+        let(:assigned) { { "labels" => [], "milestone" => { "title" => "v1", "state" => "closed" } } }
+        let(:open_item) { { "labels" => [], "milestone" => { "title" => "v1", "state" => "open" } } }
 
-        subject { generator.find_issues_to_add(issues, tag_name) }
+        before { generator.instance_variable_set(:@tags_by_name, "v1" => { "name" => "v1" }) }
 
-        context "issue without milestone" do
-          let(:issue) { { "labels" => [] } }
-
-          it { is_expected.to be_empty }
+        it "keeps unmatched and open milestones in their own window" do
+          items = [ordinary, pending, open_item]
+          expect(generator.group_by_release(items) { nil }).to eq(nil => items)
         end
 
-        context "milestone title not in the filtered tags" do
-          let(:issue) { { "milestone" => { "title" => "a title" } } }
-          let(:sorted_tags) { [{ "name" => "another name" }] }
-
-          it { is_expected.to be_empty }
+        it "appends matched milestones after ordinary entries in source order" do
+          second = assigned.merge("number" => 2)
+          groups = generator.group_by_release([assigned, ordinary, second]) { "v1" }
+          expect(groups["v1"]).to eq([ordinary, assigned, second])
+          expect(groups[nil]).to be_empty
         end
 
-        context "milestone title matches the tag name" do
-          let(:tag_name) { "tag name" }
-          let(:issue) { { "milestone" => { "title" => tag_name } } }
-          let(:sorted_tags) { [{ "name" => tag_name }] }
-
-          it { is_expected.to contain_exactly(issue) }
+        it "does not consult the item's date for a matching milestone" do
+          groups = generator.group_by_release([assigned]) { raise "unexpected lookup" }
+          expect(groups["v1"]).to eq([assigned])
         end
-      end
 
-      describe "#remove_issues_in_milestones" do
-        let(:issues) { [issue] }
+        context "with milestone matching disabled" do
+          let(:options) { { filter_issues_by_milestone: false } }
 
-        context "issue without milestone" do
-          let(:issue) { { "labels" => [] } }
-
-          it "is not filtered" do
-            expect { generator.remove_issues_in_milestones(issues) }.to_not(change { issues })
+          it "keeps a matching milestone in its original window" do
+            expect(generator.group_by_release([assigned]) { nil }).to eq(nil => [assigned])
           end
         end
 
-        context "remove issues of open milestones if option is set" do
-          let(:issue) { { "milestone" => { "state" => "open" } } }
+        context "with open milestones excluded" do
           let(:options) { { issues_of_open_milestones: false } }
 
-          it "is filtered" do
-            expect { generator.remove_issues_in_milestones(issues) }.to change { issues }.to([])
-          end
-        end
-
-        context "milestone in the tag list" do
-          let(:milestone_name) { "milestone name" }
-          let(:issue) { { "milestone" => { "title" => milestone_name } } }
-
-          it "is filtered" do
-            generator.instance_variable_set(:@sorted_tags, [{ "name" => milestone_name }])
-            expect { generator.remove_issues_in_milestones(issues) }.to change { issues }.to([])
+          it "filters open items before fetching their events" do
+            expect(generator.get_filtered_issues([ordinary, pending, open_item])).to eq([ordinary, pending])
           end
         end
       end
