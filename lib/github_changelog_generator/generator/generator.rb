@@ -110,11 +110,11 @@ module GitHubChangelogGenerator
       @issues = get_filtered_issues(issues)
 
       compare_releases = options[:compare_link] && @release_pairs&.any?
-      @fetcher.fetch_tag_shas(@sorted_tags) if @pull_requests.any? || compare_releases
+      @release_history = @fetcher.release_history(@sorted_tags) if @pull_requests.any? || compare_releases
       skip_previous_entries if options[:incremental]
       fetch_events_for_issues_and_pr
       detect_actual_closed_dates(@issues)
-      prs_left = add_first_occurring_tag_to_prs(@sorted_tags, @pull_requests)
+      prs_left = add_first_occurring_tag_to_prs(@release_history, @pull_requests)
 
       # PRs in prs_left will be untagged, not in release branch, and not
       # rebased. They should not be included in the changelog as they probably
@@ -131,8 +131,9 @@ module GitHubChangelogGenerator
       return if @pull_requests.empty?
 
       # A PR merged into a feature branch before the cutoff may ship later.
+      included = @release_history.commits_in(boundary)
       @pull_requests.reject! do |pr|
-        unchanged_before_tag?(pr, cutoff) && boundary["shas_in_tag"].include?(pr["merge_commit_sha"])
+        unchanged_before_tag?(pr, cutoff) && included.include?(pr["merge_commit_sha"])
       end
     end
 

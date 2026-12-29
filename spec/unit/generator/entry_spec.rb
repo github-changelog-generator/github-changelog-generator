@@ -37,14 +37,6 @@ module GitHubChangelogGenerator
       }
     end
 
-    def tag(name, sha, shas_in_tag)
-      {
-        "name" => name,
-        "commit" => { "sha" => sha },
-        "shas_in_tag" => shas_in_tag
-      }
-    end
-
     def titles_for(issues)
       issues.map { |issue| issue["title"] }
     end
@@ -72,11 +64,14 @@ module GitHubChangelogGenerator
         fetch_closed_issues_and_pr: [issues, pull_requests],
         fetch_closed_pull_requests: [],
         fetch_events_async: issues + pull_requests,
-        fetch_tag_shas: nil,
         fetch_comments_async: nil,
         oldest_commit: { "sha" => "aaaaa1" },
         fetch_commit: { "commit" => { "author" => { "date" => Time.now.utc } } }
       )
+      allow(fake_fetcher).to receive(:release_history) do |releases|
+        graph = (1..30).to_h { |i| ["aaaaa#{i}", { parents: i == 1 ? [] : [{ sha: "aaaaa#{i - 1}" }] }] }
+        ReleaseHistory.new(releases, graph)
+      end
       allow(fake_fetcher).to receive(:branch_commit?) { |sha| sha == "aaaaa1" }
       allow(GitHubChangelogGenerator::OctoFetcher).to receive(:new).and_return(fake_fetcher)
       generator = GitHubChangelogGenerator::Generator.new(options)
@@ -132,7 +127,7 @@ module GitHubChangelogGenerator
       end
 
       let(:tags) do
-        [tag("1.0.0", "aaaaa30", (1..30).collect { |i| "aaaaa#{i}" })]
+        [{ "name" => "1.0.0", "commit" => { "sha" => "aaaaa30" } }]
       end
 
       subject { described_class.new(options) }

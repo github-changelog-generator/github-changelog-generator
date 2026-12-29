@@ -7,6 +7,11 @@ module GitHubChangelogGenerator
     let(:fetcher) { instance_double(OctoFetcher) }
     let(:issues) { [issue(1, 1), issue(3, 3)] }
     let(:pulls) { [] }
+    let(:graph) do
+      %w[root v1 v2 7 8 9 v3].each_with_object({}) do |sha, history|
+        history[sha] = { parents: history.empty? ? [] : [{ sha: history.keys.last }] }
+      end
+    end
 
     def issue(number, day)
       { "number" => number, "title" => "Change #{number}", "labels" => [],
@@ -20,11 +25,12 @@ module GitHubChangelogGenerator
 
     before do
       allow(OctoFetcher).to receive(:new).and_return(fetcher)
-      allow(fetcher).to receive(:fetch_all_tags) { %w[v2 v1 v3].map { |name| { "name" => name } } }
+      allow(fetcher).to receive(:fetch_all_tags) { %w[v2 v1 v3].map { |name| { "name" => name, "commit" => { "sha" => name } } } }
       allow(fetcher).to receive(:fetch_date_of_tag) { |tag| Time.utc(2026, 1, tag["name"][-1].to_i) }
       allow(fetcher).to receive(:oldest_commit).and_return("sha" => "root")
       allow(fetcher).to receive(:fetch_closed_issues_and_pr) { [issues, pulls] }
-      allow(fetcher).to receive(:fetch_tag_shas)
+      allow(fetcher).to receive(:branch_commit?) { |sha| graph.key?(sha) }
+      allow(fetcher).to receive(:release_history) { |tags| ReleaseHistory.new(tags, graph) }
       allow(fetcher).to receive(:fetch_events_async) do |items|
         items.each { |item| item["events"] = [{ "event" => "closed" }] }
       end
@@ -96,7 +102,9 @@ module GitHubChangelogGenerator
     end
 
     it "escapes tag and label links for the configured GitHub host" do
-      allow(fetcher).to receive(:fetch_all_tags).and_return([{ "name" => "rel/α#(3" }, { "name" => "v+1" }])
+      allow(fetcher).to receive(:fetch_all_tags).and_return(
+        [{ "name" => "rel/α#(3", "commit" => { "sha" => "v3" } }, { "name" => "v+1", "commit" => { "sha" => "v1" } }]
+      )
       issues.last["labels"] = [{ "name" => "ui [fix]/#1" }]
       output = generate("--latest", "--github-site", "https://git.example.com/", "--issue-line-labels", "ALL")
       expect(output).to include("https://git.example.com/org/repo/tree/rel/%CE%B1%23%283",
@@ -190,9 +198,6 @@ module GitHubChangelogGenerator
             { "number" => number, "merged_at" => Time.utc(2026, 1, number == 7 ? 2 : 1), "merge_commit_sha" => number.to_s }
           end
         end
-        allow(fetcher).to receive(:fetch_tag_shas) do |tags|
-          tags.each { |tag| tag["shas_in_tag"] = tag["name"] == "v3" ? %w[7 8 9] : [] }
-        end
       end
 
       it "preserves issue and merged PR summaries in every mode while respecting filters" do
@@ -217,9 +222,9 @@ module GitHubChangelogGenerator
       end
 
       it "keeps shipped PRs out of the selected release when their original tag is hidden" do
-        allow(fetcher).to receive(:fetch_tag_shas) do |tags|
-          tags.each { |tag| tag["shas_in_tag"] = { "v1" => [], "v2" => %w[7], "v3" => %w[7 8 9] }.fetch(tag["name"]) }
-        end
+        graph["7"][:parents] = [{ sha: "v1" }]
+        graph["v2"][:parents] = [{ sha: "7" }]
+        graph["8"][:parents] = [{ sha: "v2" }]
         output = generate("--match-tags", "^v3$", "--latest")
         expect(output).to include("Change 8", "Change 9", "compare/v2...v3")
         expect(output).not_to include("Change 7")

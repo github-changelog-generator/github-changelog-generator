@@ -4,6 +4,7 @@ require "digest"
 require "async"
 require "async/http/faraday"
 require_relative "response_validation"
+require_relative "release_history"
 
 module GitHubChangelogGenerator
   # A Fetcher responsible for all requests to GitHub and all basic manipulation with related data
@@ -35,7 +36,6 @@ module GitHubChangelogGenerator
       @commits_by_sha = {}
       @commit_graph = nil
       @client = nil
-      @commits_in_tag_cache = {}
     end
 
     def middleware
@@ -248,16 +248,8 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       commit_graph.key?(sha)
     end
 
-    # Fetch all SHAs occurring in or before a given tag and add them to
-    # "shas_in_tag"
-    #
-    # @param [Array] tags The array of tags.
-    # @return void
-    def fetch_tag_shas(tags)
-      # Reverse the tags array to gain max benefit from the @commits_in_tag_cache
-      tags.reverse_each do |tag|
-        tag["shas_in_tag"] = commits_in_tag(tag["commit"]["sha"])
-      end
+    def release_history(tags)
+      ReleaseHistory.new(tags, commit_graph)
     end
 
     private
@@ -339,45 +331,6 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
 
       history = commits
       @commit_graph ||= history.to_h { |commit| [commit[:sha], commit] }
-    end
-
-    # @param [Set] shas
-    # @param [Object] sha
-    def commits_in_tag(sha, shas = Set.new)
-      # Reduce multiple runs for the same tag
-      return @commits_in_tag_cache[sha] if @commits_in_tag_cache.key?(sha)
-
-      return shas unless (current = commit_graph[sha])
-
-      queue = [current]
-      while queue.any?
-        commit = queue.shift
-        if @commits_in_tag_cache.key?(commit[:sha])
-          # If we've already processed this sha in a previous run, just grab
-          # its parents from the cache
-          shas.merge(@commits_in_tag_cache[commit[:sha]])
-        elsif shas.include?(commit[:sha])
-          # If we've already processed this sha in the current run, stop there
-          # for the current commit because its parents have already been
-          # queued/processed. Jump to the next queued commit.
-          next
-        else
-          shas.add(commit[:sha])
-          enqueue_parents(commit, queue, shas)
-        end
-      end
-
-      @commits_in_tag_cache[sha] = shas
-      shas
-    end
-
-    def enqueue_parents(commit, queue, shas)
-      commit[:parents].each do |parent|
-        next if shas.include?(parent[:sha])
-
-        parent_commit = commit_graph[parent[:sha]]
-        queue.push(parent_commit) if parent_commit
-      end
     end
 
     # @param [Object] indata

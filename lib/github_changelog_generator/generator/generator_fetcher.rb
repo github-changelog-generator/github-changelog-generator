@@ -6,7 +6,7 @@ module GitHubChangelogGenerator
     def fetch_events_for_issues_and_pr
       # Only trust a listed merge SHA when it resolves to a tag. Otherwise
       # keep the event, release branch and rebase-comment fallbacks.
-      unresolved = @pull_requests.reject { |pr| assign_merge_tag(@sorted_tags, pr, pr["merge_commit_sha"]) }
+      unresolved = @pull_requests.reject { |pr| assign_merge_tag(@release_history, pr, pr["merge_commit_sha"]) }
       items = @issues + unresolved
       $stderr.print "Fetching events for issues and PR: 0/#{items.count}\r" if options[:verbose]
 
@@ -41,15 +41,15 @@ module GitHubChangelogGenerator
     # indicate the release of each PR by git's history regardless of dates and
     # divergent branches.
     #
-    # @param [Array] tags The tags sorted by time, newest to oldest.
+    # @param [ReleaseHistory] history All releases in the selected branch graph.
     # @param [Array] prs The PRs to discover the tags of.
-    # @return [Nil] No return; PRs are updated in-place.
-    def add_first_occurring_tag_to_prs(tags, prs)
+    # @return [Array] PRs without a known tag, branch or rebase match.
+    def add_first_occurring_tag_to_prs(history, prs)
       total = prs.count
 
-      prs_left = associate_tagged_prs(tags, prs, total)
+      prs_left = associate_tagged_prs(history, prs, total)
       prs_left = associate_release_branch_prs(prs_left, total)
-      prs_left = associate_rebase_comment_prs(tags, prs_left, total) if prs_left.any?
+      prs_left = associate_rebase_comment_prs(history, prs_left, total) if prs_left.any?
 
       Helper.log.info "Associating PRs with tags: #{total}/#{total}" if @options[:verbose]
 
@@ -59,19 +59,19 @@ module GitHubChangelogGenerator
     # Associate merged PRs by the merge SHA contained in each tag. If the
     # merge_commit_sha is not found in any tag's history, skip association.
     #
-    # @param [Array] tags The tags sorted by time, newest to oldest.
+    # @param [ReleaseHistory] history All releases in the selected branch graph.
     # @param [Array] prs The PRs to associate.
     # @return [Array] PRs without their merge_commit_sha in a tag.
-    def associate_tagged_prs(tags, prs, total)
+    def associate_tagged_prs(history, prs, total)
       i = 0
       prs.reject do |pr|
         sha = merge_sha(pr)
         found = if pr["first_occurring_tag"]
                   true
                 elsif sha
-                  assign_merge_tag(tags, pr, sha)
+                  assign_merge_tag(history, pr, sha)
                 else
-                  associate_pr_without_merge_event(tags, pr, total)
+                  associate_pr_without_merge_event(history, pr, total)
                 end
         if found
           i += 1
@@ -86,19 +86,18 @@ module GitHubChangelogGenerator
       event&.fetch("commit_id", nil) || pull_request["merge_commit_sha"]
     end
 
-    def assign_merge_tag(tags, pull_request, sha)
+    def assign_merge_tag(history, pull_request, sha)
       return false unless sha
 
-      # The tag tip itself is evidence even outside the loaded branch graph.
-      oldest = tags.reverse_each.find { |tag| tag.dig("commit", "sha") == sha || tag["shas_in_tag"].include?(sha) }
-      return false unless oldest
+      name = history.first_tag(sha)
+      return false unless name
 
-      pull_request["first_occurring_tag"] = oldest["name"]
+      pull_request["first_occurring_tag"] = name
       true
     end
 
-    def associate_pr_without_merge_event(tags, pull_request, total)
-      unassociated = associate_rebase_comment_prs(tags, [pull_request], total)
+    def associate_pr_without_merge_event(history, pull_request, total)
+      unassociated = associate_rebase_comment_prs(history, [pull_request], total)
 
       raise ChangelogGeneratorError, "No merge sha found for PR #{pull_request['number']} via the GitHub API" unless unassociated.empty?
 
@@ -127,17 +126,17 @@ module GitHubChangelogGenerator
     # "rebased commit: <sha>". For use when the merge_commit_sha is not in the
     # actual git history due to rebase.
     #
-    # @param [Array] tags The tags sorted by time, newest to oldest.
+    # @param [ReleaseHistory] history All releases in the selected branch graph.
     # @param [Array] prs_left The PRs not yet associated with any tag or branch.
     # @return [Array] PRs without rebase comments.
-    def associate_rebase_comment_prs(tags, prs_left, total)
+    def associate_rebase_comment_prs(history, prs_left, total)
       i = total - prs_left.count
       # Any remaining PRs were not found in the list of tags by their merge
       # commit and not found in any specified release branch. Fallback to
       # rebased commit comment.
       @fetcher.fetch_comments_async(prs_left)
       prs_left.reject do |pr|
-        next false unless associate_rebased_pr(tags, pr)
+        next false unless associate_rebased_pr(history, pr)
 
         i += 1
         $stderr.print("Associating PRs with tags: #{i}/#{total}\r") if @options[:verbose]
@@ -145,7 +144,7 @@ module GitHubChangelogGenerator
       end
     end
 
-    def associate_rebased_pr(tags, pull_request)
+    def associate_rebased_pr(history, pull_request)
       rebased_sha = (pull_request["comments"] || []).reverse_each.lazy.filter_map do |comment|
         comment["body"][/rebased commit: ([0-9a-f]{40})/i, 1]
       end.first
@@ -154,7 +153,7 @@ module GitHubChangelogGenerator
         return false
       end
 
-      return true if assign_merge_tag(tags, pull_request, rebased_sha)
+      return true if assign_merge_tag(history, pull_request, rebased_sha)
       return true if @fetcher.branch_commit?(rebased_sha)
 
       raise ChangelogGeneratorError, "PR #{pull_request['number']} has a rebased SHA comment but that SHA was not found in the release branch or any tags"

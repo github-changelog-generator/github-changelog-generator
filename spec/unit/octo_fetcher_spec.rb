@@ -220,7 +220,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
     end
   end
 
-  describe "#fetch_tag_shas" do
+  describe "#release_history" do
     let(:commits) do
       [
         { sha: "0", parents: [{ sha: "1" }, { sha: "6" }] },
@@ -256,24 +256,24 @@ describe GitHubChangelogGenerator::OctoFetcher do
       end
 
       it "follows available merge parents and stops at the history boundary" do
-        fetcher.fetch_tag_shas([tag0])
-        expect(tag0["shas_in_tag"]).to eq(Set.new(%w[0 1]))
+        history = fetcher.release_history([tag0])
+        expect(history.commits_in(tag0)).to eq(Set.new(%w[0 1]))
       end
     end
 
     it "should find all shas with single parents" do
-      fetcher.fetch_tag_shas([tag1])
-      expect(tag1["shas_in_tag"]).to eq(Set.new(%w[1 2 3 4 5]))
+      history = fetcher.release_history([tag1])
+      expect(history.commits_in(tag1)).to eq(Set.new(%w[1 2 3 4 5]))
     end
 
     it "should find all shas with multiple parents" do
-      fetcher.fetch_tag_shas([tag6])
-      expect(tag6["shas_in_tag"]).to eq(Set.new(%w[6 7 8 9 10 11 12]))
+      history = fetcher.release_history([tag6])
+      expect(history.commits_in(tag6)).to eq(Set.new(%w[6 7 8 9 10 11 12]))
     end
 
     it "should find all shas with mixed parents" do
-      fetcher.fetch_tag_shas([tag0])
-      expect(tag0["shas_in_tag"]).to eq(Set.new(%w[0 1 2 3 4 5 6 7 8 9 10 11 12]))
+      history = fetcher.release_history([tag0])
+      expect(history.commits_in(tag0)).to eq(Set.new(%w[0 1 2 3 4 5 6 7 8 9 10 11 12]))
     end
   end
 

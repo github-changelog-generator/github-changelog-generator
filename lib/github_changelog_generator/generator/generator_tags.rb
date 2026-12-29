@@ -50,14 +50,13 @@ module GitHubChangelogGenerator
       return pending_ref(previous) unless current
       return previous ? previous["name"] : @fetcher.oldest_commit&.[]("sha") unless current["commit"]
 
-      ancestors = current["shas_in_tag"]
-      if ancestors.empty?
-        commit = @fetcher.fetch_commit(current["commit"]["sha"])
-        ancestors = commit.fetch("parents", []).map { |parent| parent["sha"] }
-      end
-      return root_ref(ancestors) unless previous
+      sha = current.dig("commit", "sha")
+      parents = @fetcher.fetch_commit(sha).fetch("parents").map { |parent| parent.fetch("sha") } unless @fetcher.branch_commit?(sha)
+      return root_ref(parents || @release_history.commits_in(current)) unless previous
 
-      comparison_tag(previous, current, ancestors)
+      ancestor = @release_history.comparison_tag(current, parents: parents)
+      Helper.log.warn "Omitting a comparison with no known tagged ancestor. Check --branch." unless ancestor
+      ancestor
     end
 
     def pending_ref(previous)
@@ -71,17 +70,6 @@ module GitHubChangelogGenerator
     def root_ref(ancestors)
       sha = @fetcher.oldest_commit&.[]("sha")
       sha if sha && ancestors.include?(sha)
-    end
-
-    def comparison_tag(previous, current, ancestors)
-      return previous["name"] if ancestors.include?(previous.dig("commit", "sha"))
-
-      older = @sorted_tags.drop(@sorted_tags.index(current) + 1)
-      ancestor = older.find { |tag| ancestors.include?(tag.dig("commit", "sha")) }
-      return ancestor["name"] if ancestor
-
-      Helper.log.warn "Omitting a comparison with no known tagged ancestor. Check --branch."
-      nil
     end
   end
 end

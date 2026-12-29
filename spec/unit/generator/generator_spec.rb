@@ -136,11 +136,15 @@ RSpec.describe GitHubChangelogGenerator::Generator do
       "#{'a' * pad_length}#{base}"
     end
 
+    let(:tags) { [{ "name" => "v1.0", "commit" => { "sha" => sha(2) } }] }
+    let(:history) do
+      graph = (1..4).to_h { |i| [sha(i), { parents: i == 1 ? [] : [{ sha: sha(i - 1) }] }] }
+      GitHubChangelogGenerator::ReleaseHistory.new(tags, graph)
+    end
     let(:release_branch_name) { "release" }
     let(:generator) { described_class.new({ branch: release_branch_name }) }
     let(:fake_fetcher) do
       instance_double(GitHubChangelogGenerator::OctoFetcher,
-                      fetch_tag_shas: nil,
                       fetch_comments_async: nil)
     end
 
@@ -151,12 +155,10 @@ RSpec.describe GitHubChangelogGenerator::Generator do
 
     it "associates prs to the oldest tag containing the merge commit" do
       prs = [{ "number" => "23", "events" => [{ "event" => "merged", "commit_id" => sha(2) }] }]
-      tags = [
-        { "name" => "newer2.0", "shas_in_tag" => [sha(1), sha(2), sha(3)] },
-        { "name" => "older1.0", "shas_in_tag" => [sha(1), sha(2)] }
-      ]
+      tags.replace([{ "name" => "newer2.0", "commit" => { "sha" => sha(3) } },
+                    { "name" => "older1.0", "commit" => { "sha" => sha(2) } }])
 
-      prs_left = generator.send(:add_first_occurring_tag_to_prs, tags, prs)
+      prs_left = generator.add_first_occurring_tag_to_prs(history, prs)
 
       aggregate_failures do
         expect(prs_left).to be_empty
@@ -168,9 +170,8 @@ RSpec.describe GitHubChangelogGenerator::Generator do
 
     it "detects prs merged in the release branch" do
       prs = [{ "number" => "23", "events" => [{ "event" => "merged", "commit_id" => sha(4) }] }]
-      tags = [{ "name" => "v1.0", "shas_in_tag" => [sha(1), sha(2)] }]
 
-      prs_left = generator.send(:add_first_occurring_tag_to_prs, tags, prs)
+      prs_left = generator.add_first_occurring_tag_to_prs(history, prs)
 
       aggregate_failures do
         expect(prs_left).to be_empty
@@ -182,9 +183,8 @@ RSpec.describe GitHubChangelogGenerator::Generator do
 
     it "detects closed prs marked as rebased in a tag" do
       prs = [{ "number" => "23", "comments" => [{ "body" => "rebased commit: #{sha(2)}" }] }]
-      tags = [{ "name" => "v1.0", "shas_in_tag" => [sha(1), sha(2)] }]
 
-      prs_left = generator.send(:add_first_occurring_tag_to_prs, tags, prs)
+      prs_left = generator.add_first_occurring_tag_to_prs(history, prs)
 
       aggregate_failures do
         expect(prs_left).to be_empty
@@ -199,15 +199,14 @@ RSpec.describe GitHubChangelogGenerator::Generator do
       error = GitHubChangelogGenerator::ChangelogGeneratorError.new("Incomplete comments")
       allow(fake_fetcher).to receive(:fetch_comments_async).with([pr]).and_raise(error)
 
-      expect { generator.add_first_occurring_tag_to_prs([], [pr]) }.to raise_error(error)
+      expect { generator.add_first_occurring_tag_to_prs(history, [pr]) }.to raise_error(error)
       expect(fake_fetcher).to have_received(:fetch_comments_async).once
     end
 
     it "detects closed prs marked as rebased in the release branch" do
       prs = [{ "number" => "23", "comments" => [{ "body" => "rebased commit: #{sha(4)}" }] }]
-      tags = [{ "name" => "v1.0", "shas_in_tag" => [sha(1), sha(2)] }]
 
-      prs_left = generator.send(:add_first_occurring_tag_to_prs, tags, prs)
+      prs_left = generator.add_first_occurring_tag_to_prs(history, prs)
 
       aggregate_failures do
         expect(prs_left).to be_empty
@@ -219,9 +218,8 @@ RSpec.describe GitHubChangelogGenerator::Generator do
 
     it "leaves prs merged in another branch" do
       prs = [{ "number" => "23", "events" => [{ "event" => "merged", "commit_id" => sha(5) }] }]
-      tags = [{ "name" => "v1.0", "shas_in_tag" => [sha(1), sha(2)] }]
 
-      prs_left = generator.send(:add_first_occurring_tag_to_prs, tags, prs)
+      prs_left = generator.add_first_occurring_tag_to_prs(history, prs)
 
       aggregate_failures do
         expect(prs_left).to eq prs
@@ -235,9 +233,8 @@ RSpec.describe GitHubChangelogGenerator::Generator do
       prs = [{ "number" => "23",
                "events" => [{ "event" => "merged", "commit_id" => sha(5) }],
                "comments" => [{ "body" => "rebased commit: #{sha(2)}" }] }]
-      tags = [{ "name" => "v1.0", "shas_in_tag" => [sha(1), sha(2)] }]
 
-      prs_left = generator.send(:add_first_occurring_tag_to_prs, tags, prs)
+      prs_left = generator.add_first_occurring_tag_to_prs(history, prs)
 
       aggregate_failures do
         expect(prs_left).to be_empty
@@ -251,9 +248,8 @@ RSpec.describe GitHubChangelogGenerator::Generator do
       prs = [{ "number" => "23",
                "events" => [{ "event" => "merged", "commit_id" => sha(5) }],
                "comments" => [{ "body" => "rebased commit: #{sha(4)}" }] }]
-      tags = [{ "name" => "v1.0", "shas_in_tag" => [sha(1), sha(2)] }]
 
-      prs_left = generator.send(:add_first_occurring_tag_to_prs, tags, prs)
+      prs_left = generator.add_first_occurring_tag_to_prs(history, prs)
 
       aggregate_failures do
         expect(prs_left).to be_empty
@@ -265,17 +261,15 @@ RSpec.describe GitHubChangelogGenerator::Generator do
 
     it "raises an error for closed prs marked as rebased to an unknown commit" do
       prs = [{ "number" => "23", "comments" => [{ "body" => "rebased commit: #{sha(5)}" }] }]
-      tags = [{ "name" => "v1.0", "shas_in_tag" => [sha(1), sha(2)] }]
 
-      expect { generator.send(:add_first_occurring_tag_to_prs, tags, prs) }
+      expect { generator.add_first_occurring_tag_to_prs(history, prs) }
         .to raise_error StandardError, "PR 23 has a rebased SHA comment but that SHA was not found in the release branch or any tags"
     end
 
     it "raises an error for prs without merge event or rebase comment" do
       prs = [{ "number" => "23" }]
-      tags = [{ "name" => "v1.0", "shas_in_tag" => [sha(1), sha(2)] }]
 
-      expect { generator.send(:add_first_occurring_tag_to_prs, tags, prs) }
+      expect { generator.add_first_occurring_tag_to_prs(history, prs) }
         .to raise_error StandardError, "No merge sha found for PR 23 via the GitHub API"
     end
   end
