@@ -18,6 +18,14 @@ RSpec.describe "Gem contents" do
     )
   end
 
+  it "includes the local files linked by the README and migration guide" do
+    %w[README.md MIGRATING.md].each do |name|
+      text = File.read(File.expand_path("../../#{name}", __dir__))
+      paths = text.scan(/\]\(([^)#]+)(?:#[^)]*)?\)/).flatten.reject { |path| path.start_with?("https://") }
+      expect(paths - package.files).to be_empty
+    end
+  end
+
   it "excludes development files and previous builds" do
     expect(package.files.grep(%r{\A(?:spec/|coverage/|Rakefile|Gemfile)|\.(?:gem|log)\z})).to be_empty
   end

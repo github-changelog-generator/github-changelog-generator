@@ -19,7 +19,7 @@ Gem::Specification.new do |spec|
 
   spec.executables = %w[git-generate-changelog github_changelog_generator]
   spec.files = Dir["lib/**/*.rb"] + %w[
-    LICENSE README.md MIGRATING.md images/logo.svg
+    LICENSE README.md MIGRATING.md CONTRIBUTING.md SECURITY.md images/logo.svg
     lib/github_changelog_generator/ssl_certs/cacert.pem
     man/git-generate-changelog.1 man/git-generate-changelog.1.html
     man/git-generate-changelog.html man/git-generate-changelog.md
