@@ -109,6 +109,39 @@ describe GitHubChangelogGenerator::OctoFetcher do
         expect(result).to eq(:ok)
       end
 
+      it "shares a Retry-After pause with new requests from the same fetcher" do
+        error = rate_limit_error(429, "Too many requests", "Retry-After" => "17")
+        now = 0
+        waits = []
+        starts = []
+        allow(fetcher).to receive(:monotonic_time) { now }
+        allow(fetcher).to receive(:wait_before_retry) do |seconds|
+          waits << seconds
+          if waits.one?
+            now += 2
+            fetcher.send(:check_github_response) { starts << [:another, now] }
+          else
+            now += seconds
+          end
+        end
+
+        fetcher.send(:check_github_response) do
+          starts << [:original, now]
+          raise error if starts.one?
+        end
+        expect(waits).to eq([17, 15])
+        expect(starts).to eq([[:original, 0], [:another, 17], [:original, 17]])
+      end
+
+      it "does not retry an entire tag list after exhausting the page retry budget" do
+        error = rate_limit_error(429, "Too many requests")
+        client = instance_double(Octokit::Client)
+        allow(fetcher).to receive(:client).and_return(client)
+        allow(fetcher).to receive(:wait_before_retry)
+        expect(client).to receive(:tags).exactly(described_class::MAX_RATE_LIMIT_RETRIES + 1).times.and_raise(error)
+        expect { fetcher.fetch_all_tags }.to raise_error(error.class)
+      end
+
       it "backs off twice and propagates a persistent secondary limit" do
         error = rate_limit_error(403, "You have exceeded a secondary rate limit")
         expect(fetcher).to receive(:sleep).with(60).ordered
@@ -182,6 +215,34 @@ describe GitHubChangelogGenerator::OctoFetcher do
 
       subject { fetcher.send(:fetch_github_token) }
       it { is_expected.to eq(VALID_TOKEN) }
+    end
+  end
+
+  describe "ordered batches" do
+    it "delivers each batch before requesting the next one" do
+      events = []
+      consume = ->(number) { events << [:processed, number] }
+      fetcher.send(:parallel_requests, 1..4, batch_size: 2, on_result: consume) do |number|
+        events << [:requested, number]
+        number
+      end
+      expect(events).to eq([[:requested, 1], [:requested, 2], [:processed, 1], [:processed, 2],
+                            [:requested, 3], [:requested, 4], [:processed, 3], [:processed, 4]])
+    end
+
+    it "does not deliver a partial batch or start another after a failure" do
+      requested = []
+      processed = []
+      expect do
+        fetcher.send(:parallel_requests, 1..6, batch_size: 2, on_result: processed.method(:push)) do |number|
+          requested << number
+          raise Octokit::ServerError if number == 4
+
+          number
+        end
+      end.to raise_error(Octokit::ServerError)
+      expect(requested).to eq([1, 2, 3, 4])
+      expect(processed).to eq([1, 2])
     end
   end
 
@@ -574,6 +635,23 @@ describe GitHubChangelogGenerator::OctoFetcher do
   end
 
   describe "#commits" do
+    it "keeps graph links, distinct dates and nullable authors without retaining response bodies" do
+      authored = Time.utc(2025)
+      committed = Time.utc(2026)
+      metadata = { author: { date: authored }, committer: { date: committed }, message: "Large message" }
+      head = { sha: "head", commit: metadata, author: nil, parents: [{ sha: "root", url: "unused" }] }
+      root = { sha: "root", commit: metadata, parents: [] }
+      expect(fetcher).to receive(:iterate_pages).once.and_yield([head]).and_yield([root])
+
+      result = fetcher.fetch_commit("head")
+      expect(result["parents"]).to eq([{ "sha" => "root" }])
+      expect(result["author"]).to be_nil
+      expect(result.fetch("commit")).not_to have_key("message")
+      expect(result.dig("commit", "author", "date")).to eq(authored)
+      expect(fetcher.fetch_date_of_tag("commit" => { "sha" => "head" })).to eq(committed)
+      expect(fetcher.branch_commit?("root")).to be(true)
+    end
+
     context "when API is valid", vcr: { cassette_name: "commits", record: :none } do
       subject do
         fetcher.commits

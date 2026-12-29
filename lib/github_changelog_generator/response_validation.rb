@@ -56,12 +56,18 @@ module GitHubChangelogGenerator
       end
     end
 
-    def validate_branch_commit!(record, graph)
+    def validate_branch_commit!(record)
       commit = record[:commit]
       author = commit[:author] if commit.respond_to?(:to_hash)
       parents = record[:parents]
       return if text?(record[:sha]) && author.respond_to?(:to_hash) && author[:date].is_a?(Time) && parents.is_a?(Array) &&
-                parents.all? { |parent| parent.respond_to?(:to_hash) && graph.key?(parent[:sha]) }
+                parents.all? { |parent| parent.respond_to?(:to_hash) && text?(parent[:sha]) }
+
+      raise ChangelogGeneratorError, "Incomplete GitHub commit history."
+    end
+
+    def validate_parents!(history, graph)
+      return if history.all? { |record| record.parents.all? { |parent| graph.key?(parent[:sha]) } }
 
       raise ChangelogGeneratorError, "Incomplete GitHub commit history."
     end
