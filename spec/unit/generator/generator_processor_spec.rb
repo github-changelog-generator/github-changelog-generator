@@ -18,7 +18,7 @@ module GitHubChangelogGenerator
         candidates = [{ "number" => 1, "pull_request" => { "merged_at" => nil } },
                       { "number" => 2, "pull_request" => {} },
                       { "number" => 3, "pull_request" => { "merged_at" => Time.utc(2026) } }]
-        expect_any_instance_of(OctoFetcher).to receive(:fetch_closed_pull_requests).with([2, 3]).and_return(
+        expect_any_instance_of(OctoFetcher).to receive(:fetch_closed_pull_requests).with([2, 3], unmerged: Set[1]).and_return(
           [{ "number" => 2, "merged_at" => nil }, { "number" => 3, "merged_at" => Time.utc(2026), "merge_commit_sha" => "3" }]
         )
         expect(generator.filter_merged_pull_requests(candidates).map { |pr| pr["number"] }).to eq([3])

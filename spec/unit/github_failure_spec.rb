@@ -119,6 +119,43 @@ module GitHubChangelogGenerator
       expect(WebMock).not_to have_requested(:get, %r{/pulls})
     end
 
+    it "checks a conflicting merge date on a page already fetched for another PR" do
+      declined = pull.merge(pull_request: { merged_at: nil }, title: "Declined")
+      respond_with("issues", [issue, declined, pull.merge(number: 3, title: "Another fix")])
+      respond_with("issues/3/events", [])
+      records = [3, 2].map { |number| { number: number, merged_at: date, merge_commit_sha: sha } }
+      respond_with("pulls", records)
+      expect_failure(/conflicting.*pull request/i)
+      respond_with("pulls", records.reverse)
+      expect_cli_failure(/conflicting.*pull request/i)
+    end
+
+    it "accepts a matching null merge date alongside a merged PR" do
+      declined = pull.merge(pull_request: { merged_at: nil }, title: "Declined")
+      respond_with("issues", [declined, pull.merge(number: 3, title: "Another fix")])
+      respond_with("issues/3/events", [])
+      respond_with("pulls", [{ number: 2, merged_at: nil }, { number: 3, merged_at: date, merge_commit_sha: sha }])
+      expect { ChangelogGenerator.new(args).run }.to output(/Wrote/).to_stderr
+      expect(File.read("out.md")).to include("Another fix")
+      expect(File.read("out.md")).not_to include("Declined")
+    end
+
+    it "checks previously unmerged PRs on later pages without fetching pages just for them" do
+      declined = pull.merge(pull_request: { merged_at: nil }, title: "Declined")
+      respond_with("issues", [declined, pull.merge(number: 3, title: "Another fix")])
+      respond_with("issues/3/events", [])
+      respond_with("pulls", [{ number: 4, merged_at: nil }], link: %(<#{base}/pulls?page=2>; rel="next"))
+      merged = { number: 3, merged_at: date, merge_commit_sha: sha }
+      respond_with("pulls?page=2", [merged, merged.merge(number: 2)])
+      expect_failure(/conflicting.*pull request/i)
+
+      respond_with("pulls?page=2", [merged], link: %(<#{base}/pulls?page=3>; rel="next"))
+      expect { ChangelogGenerator.new(args).run }.to output(/Wrote/).to_stderr
+      expect(File.read("out.md")).to include("Another fix")
+      expect(File.read("out.md")).not_to include("Declined")
+      expect(WebMock).not_to have_requested(:get, "#{base}/pulls?page=3")
+    end
+
     it "still needs merge details for a merged PR with a matching milestone" do
       respond_with("issues", [pull.merge(pull_request: { merged_at: date }, milestone: { state: "closed", title: "v1" })])
       respond_with("pulls", [])

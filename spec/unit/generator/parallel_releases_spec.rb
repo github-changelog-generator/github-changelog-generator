@@ -58,7 +58,7 @@ module GitHubChangelogGenerator
         issues = [item.merge("number" => 1), item.merge("number" => 2, "closed_at" => Time.utc(2026, 1, 2))]
         pull = item.merge("number" => 3, "title" => "Maintenance", "pull_request" => {})
         allow(fetcher).to receive(:fetch_closed_issues_and_pr) { [issues, [pull.dup]] }
-        allow(fetcher).to receive(:fetch_closed_pull_requests).with([3]).and_return(
+        allow(fetcher).to receive(:fetch_closed_pull_requests).with([3], unmerged: Set.new).and_return(
           [{ "number" => 3, "merge_commit_sha" => "0.2.5", "merged_at" => Time.utc(2026, 1, 2) }]
         )
         expect(fetcher).to receive(:fetch_events_async).with(issues).twice

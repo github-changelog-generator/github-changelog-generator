@@ -1,12 +1,13 @@
 # Changelog
 
-## [Unreleased](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.25.0...master)
+## [v2.0.0.rc2](https://github.com/github-changelog-generator/github-changelog-generator/tree/v2.0.0.rc2) (2026-12-30)
 
-### 2.0.0.rc2
+[Full Changelog](https://github.com/github-changelog-generator/github-changelog-generator/compare/v1.25.0...v2.0.0.rc2)
 
 This second release candidate builds on [RC1](https://github.com/github-changelog-generator/github-changelog-generator/pull/1116).
 It stops before replacing the changelog if GitHub changes the page count,
-omits a promised continuation or reports conflicting merge dates. Concurrent
+omits a promised continuation or reports conflicting merge dates. A PR marked
+as unmerged is checked against any pages already fetched for other PRs. Concurrent
 runs now coordinate on the output file even when only one writer can read
 the directory. Creating a new file requires hard link support.
 

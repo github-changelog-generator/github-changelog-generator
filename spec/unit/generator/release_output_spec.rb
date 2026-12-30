@@ -262,15 +262,15 @@ module GitHubChangelogGenerator
       it "omits open milestones before merging PR details only in closed mode" do
         pulls.first["milestone"] = { "state" => "open", "title" => "v3" }
         expect(generate("--milestones", "closed")).not_to include("Change 8")
-        expect(fetcher).to have_received(:fetch_closed_pull_requests).with([7, 9])
+        expect(fetcher).to have_received(:fetch_closed_pull_requests).with([7, 9], unmerged: Set.new)
         expect(generate("--milestones", "match")).to include("Change 8")
-        expect(fetcher).to have_received(:fetch_closed_pull_requests).with([8, 7, 9])
+        expect(fetcher).to have_received(:fetch_closed_pull_requests).with([8, 7, 9], unmerged: Set.new)
       end
 
       it "filters PR logins before lookups and retains issues and deleted accounts" do
         issues.last["user"] = { "login" => "OctoCat" }
         output = generate("--exclude-pr-authors", "bot,octocat")
-        expect(fetcher).to have_received(:fetch_closed_pull_requests).with([8, 9])
+        expect(fetcher).to have_received(:fetch_closed_pull_requests).with([8, 9], unmerged: Set.new)
         expect(output).to include("Change 3", "Change 8", "Change 9")
         expect(output).not_to include("Change 7")
       end
