@@ -3,6 +3,8 @@
 require "digest"
 require "async"
 require "async/http/faraday"
+require_relative "response_validation"
+require_relative "release_history"
 
 module GitHubChangelogGenerator
   # A Fetcher responsible for all requests to GitHub and all basic manipulation with related data
@@ -11,14 +13,31 @@ module GitHubChangelogGenerator
   # Example:
   # fetcher = GitHubChangelogGenerator::OctoFetcher.new(options)
   class OctoFetcher
+    include ResponseValidation
+
     PER_PAGE_NUMBER = 100
     MAXIMUM_CONNECTIONS = 50
+    # Each list page can contain 100 fully expanded GitHub resources.
+    PAGE_BATCH_SIZE = 5
     MAX_RATE_LIMIT_RETRIES = 2
     CHANGELOG_GITHUB_TOKEN = "CHANGELOG_GITHUB_TOKEN"
     GH_RATE_LIMIT_EXCEEDED_MSG = "Warning: Can't finish operation: GitHub API rate limit exceeded, changelog may be " \
     "missing some issues. You can limit the number of issues fetched using the `--max-issues NUM` argument."
     NO_TOKEN_PROVIDED = "Warning: CHANGELOG_GITHUB_TOKEN is unset. " \
     "This script can make only 60 requests to GitHub API per hour without a token!"
+
+    # Do not retain a Sawyer response tree for every commit. Reconstruct
+    # the fields used by the generator only when a SHA is requested.
+    BranchCommit = Struct.new(:sha, :parents, :author_date, :committer_date, :author_login, :committer_login) do
+      def to_hash
+        {
+          sha: sha, parents: parents,
+          commit: { author: { date: author_date }, committer: { date: committer_date } },
+          author: author_login && { login: author_login }, committer: committer_login && { login: committer_login }
+        }
+      end
+    end
+    private_constant :BranchCommit
 
     # @param options [Hash] Options passed in
     # @option options [String] :user GitHub username
@@ -32,7 +51,6 @@ module GitHubChangelogGenerator
       @commits_by_sha = {}
       @commit_graph = nil
       @client = nil
-      @commits_in_tag_cache = {}
     end
 
     def middleware
@@ -66,7 +84,7 @@ module GitHubChangelogGenerator
     def fetch_all_tags
       $stderr.print "Fetching tags...\r" if @options[:verbose]
 
-      check_github_response { github_fetch_tags }
+      github_fetch_tags
     rescue Octokit::NotFound
       raise ChangelogGeneratorError, "Cannot list tags for #{user_project} (HTTP 404). Check the repository owner and name. " \
                                      "If the repository is private, verify that your token has read access to it.", cause: nil
@@ -83,7 +101,11 @@ module GitHubChangelogGenerator
     def github_fetch_tags
       tags = []
       iterate_pages(client, "tags") do |new_tags|
-        tags.concat(new_tags)
+        new_tags.each do |resource|
+          tag = stringify_keys_deep(resource.to_hash)
+          validate_tag!(tag)
+          tags << tag
+        end
         print_in_same_line("Fetching tags... #{tags.length}")
       end
       print_empty_line
@@ -94,13 +116,7 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       elsif @options[:verbose]
         Helper.log.info "Found #{tags.count} tags"
       end
-      # tags are a Sawyer::Resource. Convert to hash
-      tags.map do |resource|
-        tag = stringify_keys_deep(resource.to_hash)
-        raise ChangelogGeneratorError, "Incomplete GitHub tag data." unless tag["name"].present? && tag.dig("commit", "sha").present?
-
-        tag
-      end
+      tags
     end
 
     def closed_pr_options
@@ -118,38 +134,35 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       issues = []
       limit = @options[:max_issues]
       iterate_pages(client, "issues", parallel: !limit, **closed_pr_options) do |page|
-        issues.concat(page)
+        page.each { |issue| issues << issue.to_hash }
         print_in_same_line("Fetching issues... #{issues.length}")
         break if limit && issues.length >= limit
       end
       print_empty_line
       Helper.log.info "Received issues: #{issues.count}" if @options[:verbose]
 
-      # separate arrays of issues and pull requests:
-      issues, prs = issues.partition { |item| item[:pull_request].nil? }
-      remove_converted_issues(issues) if @options[:exclude_converted_issues] && issues.any?
-      [issues, prs].map { |items| items.map { |item| stringify_keys_deep(item.to_hash) } }
+      separate_issues_and_pulls(issues)
     end
 
     # Fetch closed pull requests to obtain their merge metadata.
     # @param numbers [Array<Integer>, nil] Limit the lookup to these PR numbers.
     # @return [Array<Hash>] matching pull requests
     def fetch_closed_pull_requests(numbers = nil)
-      remaining = numbers&.to_set
-      return [] if remaining && remaining.empty?
+      requested = numbers&.to_set
+      return [] if requested && requested.empty?
 
-      pull_requests = []
+      pull_requests = {}
       options = { state: "closed" }
 
       iterate_pages(client, "pull_requests", **options) do |new_pr|
-        pull_requests.concat(remaining ? new_pr.select { |pr| remaining.delete?(pr[:number]) } : new_pr)
+        new_pr.each { |record| add_pull_request!(pull_requests, record, requested) }
         print_in_same_line("Fetching merged dates... #{pull_requests.length}")
-        break if remaining && remaining.empty?
+        break if requested && pull_requests.size == requested.size
       end
       print_empty_line
 
       Helper.log.info "Pull Request count: #{pull_requests.count}" if @options[:verbose]
-      pull_requests.map { |pull_request| stringify_keys_deep(pull_request.to_hash) }
+      pull_requests.values
     end
 
     # Fetch event for all issues and add them to 'events'
@@ -195,10 +208,12 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     #
     # @return [Time] time of specified tag
     def fetch_date_of_tag(tag)
-      date = fetch_commit(tag["commit"]["sha"]).dig("commit", "committer", "date")
-      raise ChangelogGeneratorError, "Missing GitHub tag commit date." unless date.is_a?(Time)
+      raise ChangelogGeneratorError, "Empty GitHub commit history for a tagged repository." if commits.empty?
 
-      date
+      committer = fetch_commit(tag["commit"]["sha"]).dig("commit", "committer")
+      raise ChangelogGeneratorError, "Missing GitHub tag commit date." unless committer.is_a?(Hash) && committer["date"].is_a?(Time)
+
+      committer["date"]
     end
 
     # Fetch commit for specified event
@@ -221,9 +236,15 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       @commits ||= begin
         history = []
         # GitHub uses the default branch when the request omits the ref.
-        iterate_pages(client, "commits", @options[:branch], parallel: true) { |page| history.concat(page) }
-        history.each { |record| validate_branch_commit!(record) }
-        history.sort_by { |record| record[:commit][:author][:date] }.reverse
+        iterate_pages(client, "commits", @options[:branch], parallel: true) do |page|
+          page.each { |record| history << branch_commit(record) }
+        end
+        graph = history.to_h { |record| [record.sha, record] }
+        raise ChangelogGeneratorError, "Duplicate SHA in GitHub commit history." if graph.size != history.size
+
+        validate_parents!(history, graph)
+        @commit_graph = graph
+        history.sort_by(&:author_date).reverse
       end
     rescue Octokit::NotFound
       # This is a missing repository or branch, not an external closing SHA.
@@ -242,26 +263,38 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       commit_graph.key?(sha)
     end
 
-    # Fetch all SHAs occurring in or before a given tag and add them to
-    # "shas_in_tag"
-    #
-    # @param [Array] tags The array of tags.
-    # @return void
-    def fetch_tag_shas(tags)
-      # Reverse the tags array to gain max benefit from the @commits_in_tag_cache
-      tags.reverse_each do |tag|
-        tag["shas_in_tag"] = commits_in_tag(tag["commit"]["sha"])
-      end
+    def release_history(tags)
+      ReleaseHistory.new(tags, commit_graph)
     end
 
     private
 
-    def validate_branch_commit!(record)
-      date = record[:commit]&.[](:author)&.[](:date)
-      parents = record[:parents]
-      return if record[:sha].present? && date.is_a?(Time) && parents.is_a?(Array) && parents.all? { |parent| parent&.[](:sha).present? }
+    def add_pull_request!(pull_requests, record, requested)
+      number = record[:number]
+      return if requested && !requested.include?(number)
 
-      raise ChangelogGeneratorError, "Incomplete GitHub commit history."
+      data = record.to_hash
+      data = data.slice(:number, :merged_at, :merge_commit_sha) if requested
+      pull = stringify_keys_deep(data)
+      validate_pull!(pull)
+
+      # Do not let response order decide whether a PR was merged.
+      previous = pull_requests[number]
+      raise ChangelogGeneratorError, "Conflicting GitHub pull request data. Retry the request." if previous && previous != pull
+
+      pull_requests[number] = pull
+    end
+
+    def separate_issues_and_pulls(records)
+      numbers = Set.new
+      records.each do |record|
+        raise ChangelogGeneratorError, "Duplicate GitHub issue. Retry with a stable issue list." unless numbers.add?(record[:number])
+      end
+      issues, prs = records.partition { |item| item[:pull_request].nil? }
+      remove_converted_issues(issues) if @options[:exclude_converted_issues] && issues.any?
+      [issues, prs].each do |items|
+        items.map! { |item| stringify_keys_deep(item).tap { |issue| validate_issue!(issue) } }
+      end
     end
 
     # Legacy conversions can appear as ordinary completed issues. GitHub
@@ -287,22 +320,25 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     end
 
     def lookup_commit(commit_id)
-      key = commit_cache_key(commit_id) if @options[:commit_cache] && /\A[0-9a-f]{40}\z/.match?(commit_id)
+      key = commit_cache_key(commit_id)
       cached = read_cached_commit(key) if key
-      return cached if cached
+      return cached if complete_commit?(cached, commit_id)
 
       commit = check_github_response { client.commit(user_project, commit_id) }
-      raise ChangelogGeneratorError, "Incomplete GitHub commit data." unless commit.respond_to?(:to_hash) && commit[:sha] == commit_id
+      data = stringify_keys_deep(commit.to_hash) if client.last_response&.status == 200 && commit.respond_to?(:to_hash)
+      raise ChangelogGeneratorError, "Incomplete GitHub commit data." unless complete_commit?(data, commit_id)
 
-      data = stringify_keys_deep(commit.to_hash)
       write_cached_commit(key, data) if key
       data
     end
 
     def commit_cache_key(sha)
+      return unless @options[:commit_cache] && /\A[0-9a-f]{40}\z/.match?(sha)
+
       token = @options[:token].presence || ENV[CHANGELOG_GITHUB_TOKEN]
       scope = [client.api_endpoint, user_project, token].join("\0")
-      "commit-v1/#{Digest::SHA256.hexdigest(scope)}/#{sha}"
+      # Older entries did not distinguish partial HTTP responses from 200.
+      "commit-v2/#{Digest::SHA256.hexdigest(scope)}/#{sha}"
     end
 
     def commit_cache
@@ -321,47 +357,23 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       nil
     end
 
+    def branch_commit(record)
+      validate_branch_commit!(record)
+      metadata = record[:commit]
+      parents = record[:parents].map { |parent| { sha: parent[:sha] } }
+      BranchCommit.new(record[:sha], parents, metadata[:author][:date], field(metadata[:committer], :date),
+                       field(record[:author], :login), field(record[:committer], :login))
+    end
+
+    def field(resource, name)
+      resource[name] if resource.respond_to?(:to_hash)
+    end
+
     def commit_graph
-      @commit_graph ||= commits.to_h { |commit| [commit[:sha], commit] }
-    end
+      return @commit_graph if @commit_graph
 
-    # @param [Set] shas
-    # @param [Object] sha
-    def commits_in_tag(sha, shas = Set.new)
-      # Reduce multiple runs for the same tag
-      return @commits_in_tag_cache[sha] if @commits_in_tag_cache.key?(sha)
-
-      return shas unless (current = commit_graph[sha])
-
-      queue = [current]
-      while queue.any?
-        commit = queue.shift
-        if @commits_in_tag_cache.key?(commit[:sha])
-          # If we've already processed this sha in a previous run, just grab
-          # its parents from the cache
-          shas.merge(@commits_in_tag_cache[commit[:sha]])
-        elsif shas.include?(commit[:sha])
-          # If we've already processed this sha in the current run, stop there
-          # for the current commit because its parents have already been
-          # queued/processed. Jump to the next queued commit.
-          next
-        else
-          shas.add(commit[:sha])
-          enqueue_parents(commit, queue, shas)
-        end
-      end
-
-      @commits_in_tag_cache[sha] = shas
-      shas
-    end
-
-    def enqueue_parents(commit, queue, shas)
-      commit[:parents].each do |parent|
-        next if shas.include?(parent[:sha])
-
-        parent_commit = commit_graph[parent[:sha]]
-        queue.push(parent_commit) if parent_commit
-      end
+      history = commits
+      @commit_graph ||= history.to_h { |commit| [commit[:sha], commit] }
     end
 
     # @param [Object] indata
@@ -382,22 +394,25 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
 
     # Only attach events or comments once the last page has been read.
     def item_pages(method, number, **options)
-      field = method == "issue_events" ? "event" : "body"
+      fields = method == "issue_events" ? %i[event commit_id created_at] : [:body]
       records = []
-      iterate_pages(client, method, number, **options) { |page| records.concat(page) }
-      records.map do |record|
-        data = stringify_keys_deep(record.to_hash)
-        raise ChangelogGeneratorError, "Incomplete GitHub record for #{method}." unless data[field].is_a?(String)
+      iterate_pages(client, method, number, **options) do |page|
+        page.each do |record|
+          data = record.to_hash.slice(*fields)
+          raise ChangelogGeneratorError, "Incomplete GitHub record for #{method}." unless data[fields.first].is_a?(String)
+          raise ChangelogGeneratorError, "Invalid GitHub event commit ID." unless data[:commit_id].nil? || text?(data[:commit_id])
 
-        data
+          records << stringify_keys_deep(data)
+        end
       end
+      records
     end
 
     # Deliver expected failures to the caller after joining the batch. Otherwise
     # Async can log the raw HTTP exception before the generator handles it.
-    def parallel_requests(items)
+    def parallel_requests(items, batch_size: MAXIMUM_CONNECTIONS, on_result: nil)
       Sync do |parent|
-        items.each_slice(MAXIMUM_CONNECTIONS).flat_map do |batch|
+        items.each_slice(batch_size) do |batch|
           tasks = batch.map do |item|
             parent.async do
               yield item
@@ -409,9 +424,10 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
           failure = results.find { |result| result.is_a?(StandardError) }
           raise failure if failure
 
-          results
+          results.each(&on_result) if on_result
         end
       end
+      nil
     end
 
     # A valid empty collection is different from a missing or partial response.
@@ -425,13 +441,51 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       raise ChangelogGeneratorError, "Incomplete GitHub response for #{method}. Retry the request."
     end
 
+    # A missing or repeated numbered page would drop or duplicate records.
+    # Some GitHub endpoints use opaque cursors instead of page numbers.
+    def validate_next_page!(link, expected, seen, method)
+      uri = URI.parse(link.href.to_s)
+      endpoint = URI.parse(@options.fetch(:github_api, "https://api.github.com/"))
+      page = URI.decode_www_form(uri.query.to_s).to_h["page"]
+      valid = uri.is_a?(URI::HTTPS) && !uri.userinfo && uri.host == endpoint.host && uri.port == endpoint.port
+      return if valid && (!page || page == expected.to_s) && seen.add?(uri.to_s)
+
+      raise ChangelogGeneratorError, "Invalid GitHub pagination for #{method}."
+    rescue URI::InvalidURIError, ArgumentError
+      raise ChangelogGeneratorError, "Invalid GitHub pagination for #{method}.", cause: nil
+    end
+
     def last_page_number(link, method)
       return unless link
 
-      page = Integer(querystring_as_hash(link.href)["page"], exception: false)
+      page = Integer(querystring_as_hash(link.href)["page"], 10, exception: false)
       return page if page&.positive?
 
       raise ChangelogGeneratorError, "Invalid GitHub pagination for #{method}."
+    rescue URI::InvalidURIError, ArgumentError
+      raise ChangelogGeneratorError, "Invalid GitHub pagination for #{method}.", cause: nil
+    end
+
+    # A later response can be the first to advertise a last page. Once
+    # advertised, that boundary must hold even if a page omits the link.
+    def page_limit(links, method, number, known_last)
+      last = last_page_number(links[:last], method)
+      raise ChangelogGeneratorError, "Changed GitHub pagination for #{method}. Retry the request." if last && known_last && last != known_last
+
+      last ||= known_last
+      return last unless last && (number > last || (number == last && links[:next]))
+
+      raise ChangelogGeneratorError, "Invalid GitHub pagination for #{method}. Retry the request."
+    end
+
+    def read_page(response, method, number, known_last, seen)
+      records = checked_page(response, method, first: number == 1)
+      last = page_limit(response.rels, method, number, known_last)
+      link = response.rels[:next]
+      validate_next_page!(link, number + 1, seen, method) if link
+      raise ChangelogGeneratorError, "Incomplete GitHub pagination for #{method}." if records.empty? && (link || last.to_i > 1)
+
+      [records, last]
     end
 
     def iterate_pages(client, method, *arguments, parallel: false, **options, &block)
@@ -439,21 +493,22 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       options = DEFAULT_REQUEST_OPTIONS.merge(options)
       check_github_response { client.send(method, *arguments, **options) }
       response = client.last_response
-      yield checked_page(response, method, first: true)
+      seen = Set.new
+      first, last_page = read_page(response, method, 1, nil, seen)
+      yield first
 
-      last_page = last_page_number(response.rels[:last], method)
       if parallel && last_page
-        pages = parallel_requests(2..last_page) do |page|
+        parallel_requests(2..last_page, batch_size: PAGE_BATCH_SIZE, on_result: block) do |page|
           check_github_response { client.send(method, *arguments, page: page, **options) }
-          checked_page(client.last_response, method)
+          read_page(client.last_response, method, page, last_page, seen).first
         end
-        pages.each(&block)
       else
         count = 1
         while (link = response.rels[:next])
           response = check_github_response { link.get }
-          yield checked_page(response, method)
           count += 1
+          records, last_page = read_page(response, method, count, last_page, seen)
+          yield records
         end
         raise ChangelogGeneratorError, "Incomplete GitHub pagination for #{method}." if last_page && count < last_page
       end
@@ -467,6 +522,7 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       ssl_retries = 0
       rate_limit_retries = 0
       begin
+        wait_for_quota
         yield
       rescue Faraday::SSLError => e
         raise unless e.message.match?(/unexpected eof while reading/i) && ssl_retries < 2
@@ -483,7 +539,7 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
         delay = rate_limit_delay(e, rate_limit_retries)
         rate_limit_retries += 1
         Helper.log.warn("GitHub API rate limit reached; retrying in #{delay}s")
-        wait_before_retry(delay)
+        @resume_at = [@resume_at || 0, monotonic_time + delay].max
         retry
       end
     rescue Octokit::Forbidden => e
@@ -509,6 +565,20 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       waits << [reset_at - Time.now.to_i + 1, 1].max if headers["x-ratelimit-remaining"].to_s == "0" && reset_at
 
       (waits.max || 60) * (2**retries)
+    end
+
+    # Every task on this fetcher shares the same quota. A response from
+    # another in-flight request may extend the pause while we are waiting.
+    def wait_for_quota
+      while (deadline = @resume_at)
+        seconds = (deadline - monotonic_time).ceil
+        wait_before_retry(seconds) if seconds.positive?
+        @resume_at = nil if @resume_at == deadline
+      end
+    end
+
+    def monotonic_time
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
 
     def wait_before_retry(delay)

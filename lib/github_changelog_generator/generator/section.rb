@@ -42,14 +42,14 @@ module GitHubChangelogGenerator
       content = +""
 
       if @issues.any?
-        content += "#{@prefix}\n\n" unless @options[:simple_list] || @prefix.blank?
+        content << "#{@prefix}\n\n" unless @options[:simple_list] || @prefix.blank?
         @issues.each do |issue|
           merge_string = get_string_for_issue(issue)
-          content += "- " unless @body_only
-          content += "#{merge_string}\n"
-          content += "\n" if @options[:contributors_on_own_line] && issue["pull_request"] && issue != @issues.last
+          content << "- " unless @body_only
+          content << "#{merge_string}\n"
+          content << "\n" if @options[:contributors_on_own_line] && issue["pull_request"] && issue != @issues.last
         end
-        content += "\n"
+        content << "\n"
       end
       content
     end

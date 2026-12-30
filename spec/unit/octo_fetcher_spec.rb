@@ -18,7 +18,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
   describe "#fetch_comments_async" do
     let(:client) { instance_double(Octokit::Client) }
     let(:pr) { { "number" => 123 } }
-    let(:next_page) { instance_double(Sawyer::Relation) }
+    let(:next_page) { instance_double(Sawyer::Relation, href: "https://api.github.com/items?page=2") }
 
     before do
       allow(fetcher).to receive(:client).and_return(client)
@@ -109,6 +109,39 @@ describe GitHubChangelogGenerator::OctoFetcher do
         expect(result).to eq(:ok)
       end
 
+      it "shares a Retry-After pause with new requests from the same fetcher" do
+        error = rate_limit_error(429, "Too many requests", "Retry-After" => "17")
+        now = 0
+        waits = []
+        starts = []
+        allow(fetcher).to receive(:monotonic_time) { now }
+        allow(fetcher).to receive(:wait_before_retry) do |seconds|
+          waits << seconds
+          if waits.one?
+            now += 2
+            fetcher.send(:check_github_response) { starts << [:another, now] }
+          else
+            now += seconds
+          end
+        end
+
+        fetcher.send(:check_github_response) do
+          starts << [:original, now]
+          raise error if starts.one?
+        end
+        expect(waits).to eq([17, 15])
+        expect(starts).to eq([[:original, 0], [:another, 17], [:original, 17]])
+      end
+
+      it "does not retry an entire tag list after exhausting the page retry budget" do
+        error = rate_limit_error(429, "Too many requests")
+        client = instance_double(Octokit::Client)
+        allow(fetcher).to receive(:client).and_return(client)
+        allow(fetcher).to receive(:wait_before_retry)
+        expect(client).to receive(:tags).exactly(described_class::MAX_RATE_LIMIT_RETRIES + 1).times.and_raise(error)
+        expect { fetcher.fetch_all_tags }.to raise_error(error.class)
+      end
+
       it "backs off twice and propagates a persistent secondary limit" do
         error = rate_limit_error(403, "You have exceeded a secondary rate limit")
         expect(fetcher).to receive(:sleep).with(60).ordered
@@ -185,6 +218,34 @@ describe GitHubChangelogGenerator::OctoFetcher do
     end
   end
 
+  describe "ordered batches" do
+    it "delivers each batch before requesting the next one" do
+      events = []
+      consume = ->(number) { events << [:processed, number] }
+      fetcher.send(:parallel_requests, 1..4, batch_size: 2, on_result: consume) do |number|
+        events << [:requested, number]
+        number
+      end
+      expect(events).to eq([[:requested, 1], [:requested, 2], [:processed, 1], [:processed, 2],
+                            [:requested, 3], [:requested, 4], [:processed, 3], [:processed, 4]])
+    end
+
+    it "does not deliver a partial batch or start another after a failure" do
+      requested = []
+      processed = []
+      expect do
+        fetcher.send(:parallel_requests, 1..6, batch_size: 2, on_result: processed.method(:push)) do |number|
+          requested << number
+          raise Octokit::ServerError if number == 4
+
+          number
+        end
+      end.to raise_error(Octokit::ServerError)
+      expect(requested).to eq([1, 2, 3, 4])
+      expect(processed).to eq([1, 2])
+    end
+  end
+
   describe "#fetch_all_tags" do
     it "explains repository access when GitHub returns 404 for the tag list" do
       client = instance_double(Octokit::Client)
@@ -198,7 +259,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
 
     it "requests the first page only once and keeps the following page" do
       client = instance_double(Octokit::Client)
-      next_page = instance_double(Sawyer::Relation)
+      next_page = instance_double(Sawyer::Relation, href: "https://api.github.com/items?page=2")
       allow(fetcher).to receive(:client).and_return(client)
       expect(client).to receive(:tags).once
       allow(client).to receive(:last_response).and_return(
@@ -220,7 +281,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
     end
   end
 
-  describe "#fetch_tag_shas" do
+  describe "#release_history" do
     let(:commits) do
       [
         { sha: "0", parents: [{ sha: "1" }, { sha: "6" }] },
@@ -256,24 +317,24 @@ describe GitHubChangelogGenerator::OctoFetcher do
       end
 
       it "follows available merge parents and stops at the history boundary" do
-        fetcher.fetch_tag_shas([tag0])
-        expect(tag0["shas_in_tag"]).to eq(Set.new(%w[0 1]))
+        history = fetcher.release_history([tag0])
+        expect(history.commits_in(tag0)).to eq(Set.new(%w[0 1]))
       end
     end
 
     it "should find all shas with single parents" do
-      fetcher.fetch_tag_shas([tag1])
-      expect(tag1["shas_in_tag"]).to eq(Set.new(%w[1 2 3 4 5]))
+      history = fetcher.release_history([tag1])
+      expect(history.commits_in(tag1)).to eq(Set.new(%w[1 2 3 4 5]))
     end
 
     it "should find all shas with multiple parents" do
-      fetcher.fetch_tag_shas([tag6])
-      expect(tag6["shas_in_tag"]).to eq(Set.new(%w[6 7 8 9 10 11 12]))
+      history = fetcher.release_history([tag6])
+      expect(history.commits_in(tag6)).to eq(Set.new(%w[6 7 8 9 10 11 12]))
     end
 
     it "should find all shas with mixed parents" do
-      fetcher.fetch_tag_shas([tag0])
-      expect(tag0["shas_in_tag"]).to eq(Set.new(%w[0 1 2 3 4 5 6 7 8 9 10 11 12]))
+      history = fetcher.release_history([tag0])
+      expect(history.commits_in(tag0)).to eq(Set.new(%w[0 1 2 3 4 5 6 7 8 9 10 11 12]))
     end
   end
 
@@ -310,15 +371,19 @@ describe GitHubChangelogGenerator::OctoFetcher do
   end
 
   describe "#fetch_closed_issues_and_pr" do
+    def closed_issue(number)
+      { number: number, title: "Change", labels: [], closed_at: Time.utc(2026), html_url: "https://example.org/#{number}" }
+    end
+
     it "keeps closed issues and makes no Discussions request by default" do
-      issue = { number: 37, state_reason: "completed" }
+      issue = closed_issue(37).merge(state_reason: "completed")
       expect(fetcher).to receive(:iterate_pages).once.with(anything, "issues", any_args).and_yield([issue])
 
-      expect(fetcher.fetch_closed_issues_and_pr.first).to eq([{ "number" => 37, "state_reason" => "completed" }])
+      expect(fetcher.fetch_closed_issues_and_pr.first).to contain_exactly(hash_including("number" => 37, "state_reason" => "completed"))
     end
 
     it "keeps ambiguous matches even when the discussion filter is enabled" do
-      original = { number: 37, title: "Repeated", user: { id: 7 }, created_at: Time.utc(2020, 12, 24) }
+      original = closed_issue(37).merge(title: "Repeated", user: { id: 7 }, created_at: Time.utc(2020, 12, 24))
       runner = described_class.new(options.merge(exclude_converted_issues: true))
       allow(runner).to receive(:iterate_pages).with(anything, "issues", any_args).and_yield([original, original.merge(number: 38)])
       allow(runner).to receive(:iterate_pages).with(anything, "get", any_args).and_yield([original.merge(number: 185)])
@@ -328,7 +393,7 @@ describe GitHubChangelogGenerator::OctoFetcher do
 
     it "filters converted issues across discussion pages only when requested" do
       created = Time.utc(2020, 12, 24, 5, 25, 47)
-      original = { number: 37, title: "Encrypt with age", user: { id: 7 }, created_at: created, body: "Example" }
+      original = closed_issue(37).merge(title: "Encrypt with age", user: { id: 7 }, created_at: created, body: "Example")
       issues = [original, original.merge(number: 38, created_at: created + 1),
                 original.merge(number: 39, user: { id: 8 }), original.merge(number: 40, pull_request: {}),
                 original.merge(number: 41, title: "Another issue", body: nil)]
@@ -344,21 +409,21 @@ describe GitHubChangelogGenerator::OctoFetcher do
 
     it "stops fetching pages at max_issues" do
       client = instance_double(Octokit::Client, issues: [])
-      next_page = instance_double(Sawyer::Relation)
+      next_page = instance_double(Sawyer::Relation, href: "https://api.github.com/items?page=2")
       capped_fetcher = described_class.new(options.merge(max_issues: 1))
       allow(capped_fetcher).to receive(:client).and_return(client)
       allow(client).to receive(:last_response).and_return(
-        instance_double(Sawyer::Response, status: 200, data: [{ number: 1 }], rels: { next: next_page })
+        instance_double(Sawyer::Response, status: 200, data: [closed_issue(1)], rels: { next: next_page })
       )
 
       issues, = capped_fetcher.fetch_closed_issues_and_pr
-      expect(issues).to eq([{ "number" => 1 }])
+      expect(issues.map { |issue| issue["number"] }).to eq([1])
     end
 
     it "fetches numbered pages concurrently and keeps API order" do
       client = instance_double(Octokit::Client)
       last_page = instance_double(Sawyer::Relation, href: "https://api.github.com/issues?page=3")
-      first = instance_double(Sawyer::Response, status: 200, data: [{ number: 1 }], rels: { last: last_page })
+      first = instance_double(Sawyer::Response, status: 200, data: [closed_issue(1)], rels: { last: last_page })
       allow(fetcher).to receive(:client).and_return(client)
       last_response = first
       allow(client).to receive(:last_response) { last_response }
@@ -367,12 +432,12 @@ describe GitHubChangelogGenerator::OctoFetcher do
       allow(client).to receive(:issues).with(anything, hash_including(page: 2)) do
         sleep 0.01
         completed << 2
-        last_response = instance_double(Sawyer::Response, status: 200, data: [{ number: 2 }])
+        last_response = instance_double(Sawyer::Response, status: 200, data: [closed_issue(2)], rels: { next: last_page, last: last_page })
         last_response.data
       end
       allow(client).to receive(:issues).with(anything, hash_including(page: 3)) do
         completed << 3
-        last_response = instance_double(Sawyer::Response, status: 200, data: [{ number: 3 }])
+        last_response = instance_double(Sawyer::Response, status: 200, data: [closed_issue(3)], rels: {})
         last_response.data
       end
 
@@ -424,13 +489,13 @@ describe GitHubChangelogGenerator::OctoFetcher do
   describe "#fetch_closed_pull_requests" do
     it "stops before the next page when all candidates were found" do
       client = instance_double(Octokit::Client, pull_requests: [])
-      next_page = instance_double(Sawyer::Relation)
+      next_page = instance_double(Sawyer::Relation, href: "https://api.github.com/items?page=2")
       allow(fetcher).to receive(:client).and_return(client)
       allow(client).to receive(:last_response).and_return(
-        instance_double(Sawyer::Response, status: 200, data: [{ number: 1 }, { number: 2 }], rels: { next: next_page })
+        instance_double(Sawyer::Response, status: 200, data: [{ number: 1 }, { number: 2, merged_at: nil }], rels: { next: next_page })
       )
 
-      expect(fetcher.fetch_closed_pull_requests([2])).to eq([{ "number" => 2 }])
+      expect(fetcher.fetch_closed_pull_requests([2])).to eq([{ "number" => 2, "merged_at" => nil }])
     end
 
     context "when API call is valid", vcr: { cassette_name: "pulls", record: :none } do
@@ -503,8 +568,13 @@ describe GitHubChangelogGenerator::OctoFetcher do
   end
 
   describe "#fetch_commit" do
+    let(:sha) { "a" * 40 }
+    let(:date) { Time.utc(2026, 1, 1) }
+    let(:commit) { { sha: sha, parents: [], commit: { author: { date: date }, committer: { date: date } } } }
+    let(:response) { instance_double(Sawyer::Response, status: 200) }
+    let(:client) { instance_double(Octokit::Client, api_endpoint: "https://api.github.com", last_response: response) }
+
     it "leaves individual commit lookup failures to the caller" do
-      client = instance_double(Octokit::Client)
       allow(fetcher).to receive_messages(client: client, commits: [])
       allow(client).to receive(:commit).and_raise(Octokit::NotFound)
 
@@ -512,26 +582,39 @@ describe GitHubChangelogGenerator::OctoFetcher do
     end
 
     it "reuses a successful lookup outside the fetched branch history" do
-      client = instance_double(Octokit::Client)
       allow(fetcher).to receive_messages(client: client, commits: [])
-      expect(client).to receive(:commit).with("github-changelog-generator/changelog_test", "abc").once
-                                        .and_return({ sha: "abc" })
+      expect(client).to receive(:commit).with("github-changelog-generator/changelog_test", sha).once.and_return(commit)
 
-      expect(Array.new(2) { fetcher.fetch_commit("abc") }).to eq([{ "sha" => "abc" }, { "sha" => "abc" }])
+      expect(Array.new(2) { fetcher.fetch_commit(sha)["sha"] }).to eq([sha, sha])
+    end
+
+    it "retries a lookup on the same fetcher after a mismatched SHA or incomplete metadata" do
+      allow(fetcher).to receive_messages(client: client, commits: [])
+      bad = [commit.merge(sha: "b" * 40), commit.merge(parents: [nil]), commit.except(:parents),
+             commit.merge(commit: { author: { date: false }, committer: { date: date } })]
+      allow(client).to receive(:commit).and_return(*bad, commit)
+      bad.size.times do
+        expect { fetcher.fetch_commit(sha) }.to raise_error(GitHubChangelogGenerator::ChangelogGeneratorError, /commit data/)
+      end
+      expect(fetcher.fetch_commit(sha)["sha"]).to eq(sha)
+    end
+
+    it "refreshes a cached commit with incomplete data" do
+      runner = described_class.new(options.merge(commit_cache: "cache"))
+      allow(runner).to receive_messages(client: client, commits: [], read_cached_commit: { "sha" => sha })
+      expect(client).to receive(:commit).with(anything, sha).and_return(commit)
+      expect(runner).to receive(:write_cached_commit).with(anything, hash_including("sha" => sha, "parents" => []))
+      expect(runner.fetch_commit(sha).dig("commit", "author", "date")).to eq(date)
     end
 
     it "shares full-SHA lookups across runs with the same credentials only" do
       Dir.mktmpdir do |dir|
-        sha = "a" * 40
-        date = Time.utc(2026, 1, 1)
-        commit = { sha: sha, commit: { author: { date: date } } }
-        client = instance_double(Octokit::Client, api_endpoint: "https://api.github.com")
         expect(client).to receive(:commit).with(anything, sha).twice.and_return(commit)
 
         %w[token-a token-a token-b].each do |token|
           runner = described_class.new(options.merge(commit_cache: dir, token: token))
           allow(runner).to receive_messages(client: client, commits: [])
-          expect(runner.fetch_commit(sha)).to eq("sha" => sha, "commit" => { "author" => { "date" => date } })
+          expect(runner.fetch_commit(sha).dig("commit", "author", "date")).to eq(date)
         end
       end
     end
@@ -552,6 +635,23 @@ describe GitHubChangelogGenerator::OctoFetcher do
   end
 
   describe "#commits" do
+    it "keeps graph links, distinct dates and nullable authors without retaining response bodies" do
+      authored = Time.utc(2025)
+      committed = Time.utc(2026)
+      metadata = { author: { date: authored }, committer: { date: committed }, message: "Large message" }
+      head = { sha: "head", commit: metadata, author: nil, parents: [{ sha: "root", url: "unused" }] }
+      root = { sha: "root", commit: metadata, parents: [] }
+      expect(fetcher).to receive(:iterate_pages).once.and_yield([head]).and_yield([root])
+
+      result = fetcher.fetch_commit("head")
+      expect(result["parents"]).to eq([{ "sha" => "root" }])
+      expect(result["author"]).to be_nil
+      expect(result.fetch("commit")).not_to have_key("message")
+      expect(result.dig("commit", "author", "date")).to eq(authored)
+      expect(fetcher.fetch_date_of_tag("commit" => { "sha" => "head" })).to eq(committed)
+      expect(fetcher.branch_commit?("root")).to be(true)
+    end
+
     context "when API is valid", vcr: { cassette_name: "commits", record: :none } do
       subject do
         fetcher.commits

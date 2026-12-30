@@ -21,7 +21,9 @@ module GitHubChangelogGenerator
 
     before do
       allow(OctoFetcher).to receive(:new).and_return(fetcher)
-      allow(fetcher).to receive(:fetch_all_tags) { %w[v2 v1].map { |name| { "name" => name } } }
+      allow(fetcher).to receive(:fetch_all_tags) do
+        [{ "name" => "v2", "commit" => { "sha" => "7" } }, { "name" => "v1", "commit" => { "sha" => "5" } }]
+      end
       allow(fetcher).to receive(:fetch_date_of_tag) { |tag| tag["name"] == "v1" ? cutoff : cutoff + 3600 }
       allow(fetcher).to receive(:oldest_commit).and_return("sha" => "root")
       allow(fetcher).to receive(:fetch_closed_issues_and_pr) do
@@ -32,8 +34,11 @@ module GitHubChangelogGenerator
       allow(fetcher).to receive(:fetch_closed_pull_requests).and_return(
         [5, 6, 7].map { |n| { "number" => n, "merged_at" => old, "merge_commit_sha" => n == 7 ? nil : n.to_s } }
       )
-      allow(fetcher).to receive(:fetch_tag_shas) do |tags|
-        tags.each { |tag| tag["shas_in_tag"] = tag["name"] == "v1" ? %w[5] : %w[5 6 7] }
+      allow(fetcher).to receive(:branch_commit?).and_return(true)
+      allow(fetcher).to receive(:release_history) do |tags|
+        graph = { "7" => { parents: [{ sha: "6" }] }, "6" => { parents: [{ sha: "5" }] },
+                  "5" => { parents: [{ sha: "root" }] }, "root" => { parents: [] } }
+        ReleaseHistory.new(tags, graph)
       end
       allow(fetcher).to receive(:fetch_events_async) do |items|
         requested << items.map { |i| i["number"] }
@@ -67,8 +72,8 @@ module GitHubChangelogGenerator
          { "number" => 7, "merged_at" => old }]
       )
       output = generate("--after", "v1")
-      expect(fetcher).to have_received(:fetch_tag_shas).once
-      expect(requested.last).to eq([1, 2, 3, 4, 6, 7])
+      expect(fetcher).to have_received(:release_history).once
+      expect(requested.last).to eq([1, 2, 3, 6, 7])
       expect(output).not_to include("Item 5")
       expect(output).to include("Item 6", "Item 7")
     end
@@ -76,7 +81,7 @@ module GitHubChangelogGenerator
     it "keeps later merges, missing metadata, milestones and timestamps at the boundary" do
       full = generate("--after", "v1")
       fast = generate("--after", "v1", "--incremental")
-      expect(requested).to eq([[1, 2, 3, 4, 7], [2, 3, 4, 7]])
+      expect(requested).to eq([[1, 2, 3, 7], [2, 3, 7]])
       expect(fast).to include("Item 4", "Item 6", "Item 7")
       expect(fast).to eq(full)
     end
@@ -88,7 +93,7 @@ module GitHubChangelogGenerator
         full = generate("--after", "v1", "--history", file.path)
         expect(generate("--after", "v1", "--history", file.path, "--incremental")).to eq(full)
         expect(full).to include("Manual notes")
-        expect(requested.last).to eq([2, 3, 4, 7])
+        expect(requested.last).to eq([2, 3, 7])
       end
     end
 
@@ -230,7 +235,7 @@ module GitHubChangelogGenerator
 
     it "allows opting back into full event history" do
       generate("--after", "v1", "--no-incremental")
-      expect(requested.last).to eq([1, 2, 3, 4, 7])
+      expect(requested.last).to eq([1, 2, 3, 7])
     end
   end
 end

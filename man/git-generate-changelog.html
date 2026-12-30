@@ -161,7 +161,10 @@ commit counts even if that tag is outside the loaded branch history.
 Unresolved merges use GitHub events, the release branch and rebase comments.
 Untagged merges confirmed on the selected branch go into pending changes.
 PRs without a confirmed match can be omitted with a warning.
-Closed milestones matching a tag can override normal assignment.</p>
+A closed milestone matching a tag can override normal assignment. An issue
+assigned this way needs no closing event lookup. Its displayed date is
+still the close time. When two tags point to the same commit, the earlier
+one in release order owns the shared issue window.</p>
 
 <p>All tags participate, including hidden, empty and out-of-range ones.
 Only the selected branch's history is loaded. Use <code>--branch</code> to follow a
@@ -335,10 +338,17 @@ infer a bound. Use <code>--after TAG</code> explicitly to avoid duplicate entrie
 a missing tag, no matching tags, no entries to write, or a generation error.
 An explicit output file is replaced only after successful rendering and writing.
 Choose a regular file separate from the history, project file and CA bundle.
-Symbolic links are rejected as output. Required GitHub request failures stop
-generation. If a closing event is absent or its referenced commit returns
-404, the issue's close time is used.
+Symbolic links are rejected as output. The generator locks an existing file
+for the final check and rename. The lock is released on exit, even after a
+forced termination. A new file is created with a hard link so a competing
+creation cannot be overwritten. If the file changed, review it and retry.
+Avoid simultaneous edits by programs that ignore file locks.
 Shell redirection can truncate a file before the program starts.</p>
+
+<p>Failed requests for required GitHub data, incomplete pages, inconsistent
+pagination and conflicting pull request merge dates stop generation before
+the output file is replaced. If a closing event is absent or its referenced
+commit returns 404, the issue's close time is used.</p>
 
 <h2 id="SEE-ALSO">SEE ALSO</h2>
 

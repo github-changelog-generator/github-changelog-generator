@@ -1,10 +1,10 @@
-# Migrating from 1.25.0 to 2.0.0.rc1
+# Migrating from 1.25.0 to 2.0.0
 
 Start with `github_changelog_generator --no-config --latest` in a GitHub
 checkout. Migrate the project file, Rakefile and CI together. Compare output
 in separate files before replacing an existing changelog. Use Ruby 3.0 or
 later and Octokit >= 4.25.1 and < 11. Update older dependency locks before
-testing the candidate.
+testing the 2.0.0.rc2 prerelease.
 
 ## Commands
 
@@ -49,8 +49,14 @@ to append the old notes after pending changes. An empty range is an error.
 Choose a regular output file separate from the history, active configuration
 and CA bundle. Symbolic links as output and hard links to inputs are rejected.
 Generation writes a temporary file in the destination directory and replaces
-the target only on success. Use `-o` to protect existing files from shell
-redirection. Required GitHub request failures now stop generation. A missing
+the target only on success. If another process edits the file during
+generation, review the changes and retry. The generator locks an existing
+output file for the final check and replacement. The operating system releases
+the lock when a writer exits. Creating a new output requires hard link support
+in the destination directory. See [output handling](README.md#quick-start).
+Use `-o` to protect existing files from shell redirection.
+
+Required GitHub request failures and incomplete pages stop generation. A missing
 closing event or a 404 on its referenced commit still allows the issue's
 close time as a fallback.
 
@@ -74,7 +80,12 @@ close time as a fallback.
 | `--since-commit DATETIME` | Removed. Truncating the commit graph could change PR attribution. For fewer event requests use `--after TAG --incremental`. |
 | `--[no-]incremental` | Enabling it now requires `--after TAG`. History files never imply a cutoff. |
 
-Range endpoints use commit date order, with descending tag names on ties.
+Range endpoints use the commit's committer timestamp, with descending tag
+names on ties. For example, if `v1.13.2` and `1.13.2` point to the same
+commit, `v1.13.2` is displayed first. The earlier release in that order,
+`1.13.2`, owns the shared issue window and any PRs that first shipped
+there. This can move entries between aliases compared with 1.25.0.
+
 Missing endpoints, reversed or empty ranges and filters matching nothing fail.
 Use `--pending` alone when the last published tag is already the newest.
 The regexes change which headings are shown. They never change release

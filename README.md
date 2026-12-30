@@ -17,15 +17,15 @@
 
 ## Quick start
 
-**Release candidate 2.0.0.rc1.** These commands target this checkout.
+**Release candidate 2.0.0.rc2.** These commands target this checkout.
 For the published 1.25.0 interface see the [previous README](https://github.com/github-changelog-generator/github-changelog-generator/blob/v1.25.0/README.md).
 
-Use Ruby 3.0 or later. To try the preview locally, build and install the gem
-from this checkout in an isolated Ruby environment.
+Use Ruby 3.0 or later. Build and install the local gem in an isolated
+Ruby environment.
 
 ```sh
 gem build github_changelog_generator.gemspec
-gem install ./github_changelog_generator-2.0.0.rc1.gem --no-document
+gem install ./github_changelog_generator-2.0.0.rc2.gem --no-document
 github_changelog_generator --version
 ```
 
@@ -49,6 +49,14 @@ redirection to an existing changelog, as the shell truncates it before launch.
 You can use `-o -` to request stdout explicitly. Choose a regular file
 separate from the history, configuration and CA bundle. Output symlinks
 are rejected.
+
+If the output changes during generation, review the file and retry. To replace
+an existing file, the generator locks that file, checks for changes and
+renames the completed temporary file into place. The operating system releases
+the lock even if the process is killed. Creating a new file requires hard
+link support so that a concurrent writer cannot overwrite the first result.
+Avoid editing the file during generation. Other programs may ignore the lock
+and write between the final check and the rename.
 
 ## Selecting releases
 
@@ -76,12 +84,14 @@ This also works before the first tag. Empty pending
 entries are omitted. A named draft is dated even if empty and links to HEAD
 or the requested branch. Once the tag exists, switch to `--tag`.
 
-Use `--help` for one screen of examples. For details, try these commands.
+Use `github_changelog_generator --help` for one screen of examples. Run
+the executable directly for topic help. Git can intercept `--help` after
+a subcommand and try to open a system manual instead.
 
 ```sh
-git generate-changelog --help releases
-git generate-changelog --help items
-git generate-changelog --help all
+github_changelog_generator --help releases
+github_changelog_generator --help items
+github_changelog_generator --help all
 man "$(gem contents github_changelog_generator | grep '/git-generate-changelog[.]1$')"
 ```
 
@@ -234,9 +244,16 @@ github_changelog_generator --repo OWNER/REPO \
 
 ## Large repositories
 
+The generator reads the selected branch in batches and indexes its commits
+once. `--latest` limits the output. Older tags and commits are still needed
+to assign changes to the right release. A closed milestone with a matching
+tag already determines an issue's release, so the generator skips that
+issue's event lookup. The displayed date still comes from the issue's
+close time.
+
 ### Incremental generation
 
-To generate only the entries after a release and reduce GitHub API requests, run
+To generate only the entries after a release with fewer GitHub API requests, run
 
 ```sh
 github_changelog_generator --after v1.19.1 --incremental --output changes.md

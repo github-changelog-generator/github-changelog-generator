@@ -12,15 +12,18 @@ Gem::Specification.new do |spec|
   spec.authors = ["Petr Korolev", "Olle Jonsson", "Marco Ferrari"]
   spec.email = "sky4winder+github_changelog_generator@gmail.com"
 
-  spec.summary = "Script that automatically generates a changelog from your tags, issues, labels and pull requests."
-  spec.description = "Changelog generation has never been so easy. Fully automate changelog generation - this gem generate changelog file based on tags, issues and merged pull requests from GitHub."
+  spec.summary = "Generate a Markdown changelog from GitHub tags, issues and merged pull requests."
+  spec.description = "Select releases, group changes by label and preserve existing notes from the command line, Ruby or Rake."
   spec.homepage = "https://github.com/github-changelog-generator/github-changelog-generator"
   spec.license = "MIT"
 
-  spec.files = Dir["{bin,lib,man,spec}/**/*"] + %w[LICENSE Rakefile README.md MIGRATING.md images/logo.svg]
-
-  spec.executables   = spec.files.grep(%r{^bin/}) { |f| File.basename(f) }
-  spec.test_files    = spec.files.grep(%r{^(test|spec|features)/})
+  spec.executables = %w[git-generate-changelog github_changelog_generator]
+  spec.files = Dir["lib/**/*.rb"] + %w[
+    LICENSE README.md MIGRATING.md CONTRIBUTING.md SECURITY.md images/logo.svg
+    lib/github_changelog_generator/ssl_certs/cacert.pem
+    man/git-generate-changelog.1 man/git-generate-changelog.1.html
+    man/git-generate-changelog.html man/git-generate-changelog.md
+  ]
   spec.require_paths = ["lib"]
 
   spec.add_runtime_dependency("activesupport")

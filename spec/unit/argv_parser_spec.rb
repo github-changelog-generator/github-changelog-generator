@@ -33,6 +33,17 @@ module GitHubChangelogGenerator
       end
     end
 
+    it "calls the executable directly for README help topics so Git cannot intercept --help" do
+      readme = File.expand_path("../../README.md", __dir__)
+      commands = File.readlines(readme).grep(/^(?:git generate-changelog|git-generate-changelog|github_changelog_generator) --help /)
+      expect(commands).not_to be_empty
+      commands.each do |command|
+        executable, *args = Shellwords.split(command)
+        expect(%w[github_changelog_generator git-generate-changelog]).to include(executable)
+        expect(help(*args)).to start_with("Usage:")
+      end
+    end
+
     it "shows every switch once in the right topic and the full list" do
       full = help("--help", "all")
       expect(full.lines.map { |line| line.chomp.size }.max).to be <= 80
@@ -43,6 +54,12 @@ module GitHubChangelogGenerator
           expect(full.lines.count { |line| line.start_with?("  #{definition.syntax} ") }).to eq(1)
         end
       end
+    end
+
+    it "rejects an unknown help topic without printing partial help" do
+      expect do
+        expect { CLI.run(%w[--help release]) }.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+      end.to output("").to_stdout.and output(/Unknown help topic.*--help releases/).to_stderr
     end
 
     it "recognizes only exact commands and settings" do
