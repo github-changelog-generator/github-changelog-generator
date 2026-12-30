@@ -17,7 +17,7 @@
 
 ## Quick start
 
-**Version 2.0.0 from source.** These commands target this checkout.
+**Release candidate 2.0.0.rc2.** These commands target this checkout.
 For the published 1.25.0 interface see the [previous README](https://github.com/github-changelog-generator/github-changelog-generator/blob/v1.25.0/README.md).
 
 Use Ruby 3.0 or later. Build and install the local gem in an isolated
@@ -25,7 +25,7 @@ Ruby environment.
 
 ```sh
 gem build github_changelog_generator.gemspec
-gem install ./github_changelog_generator-2.0.0.gem --no-document
+gem install ./github_changelog_generator-2.0.0.rc2.gem --no-document
 github_changelog_generator --version
 ```
 
@@ -50,12 +50,13 @@ You can use `-o -` to request stdout explicitly. Choose a regular file
 separate from the history, configuration and CA bundle. Output symlinks
 are rejected.
 
-If the output changes during generation, review the file and retry. The
-generator briefly locks the destination directory for the final check and
-rename. The operating system releases the lock even if the process is killed.
-No separate lock directory is created. On systems that cannot open the
-directory, the generator locks the existing file or uses a hard link to
-create a new file without overwriting a concurrent write.
+If the output changes during generation, review the file and retry. To replace
+an existing file, the generator locks that file, checks for changes and
+renames the completed temporary file into place. The operating system releases
+the lock even if the process is killed. Creating a new file requires hard
+link support so that a concurrent writer cannot overwrite the first result.
+Avoid editing the file during generation. Other programs may ignore the lock
+and write between the final check and the rename.
 
 ## Selecting releases
 

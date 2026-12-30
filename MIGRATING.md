@@ -4,7 +4,7 @@ Start with `github_changelog_generator --no-config --latest` in a GitHub
 checkout. Migrate the project file, Rakefile and CI together. Compare output
 in separate files before replacing an existing changelog. Use Ruby 3.0 or
 later and Octokit >= 4.25.1 and < 11. Update older dependency locks before
-testing 2.0.0.
+testing the 2.0.0.rc2 prerelease.
 
 ## Commands
 
@@ -50,9 +50,10 @@ Choose a regular output file separate from the history, active configuration
 and CA bundle. Symbolic links as output and hard links to inputs are rejected.
 Generation writes a temporary file in the destination directory and replaces
 the target only on success. If another process edits the file during
-generation, review the changes and retry. The operating system releases the
-lock when a writer exits. A leftover lock directory from a development build
-no longer blocks generation. See [output handling](README.md#quick-start).
+generation, review the changes and retry. The generator locks an existing
+output file for the final check and replacement. The operating system releases
+the lock when a writer exits. Creating a new output requires hard link support
+in the destination directory. See [output handling](README.md#quick-start).
 Use `-o` to protect existing files from shell redirection.
 
 Required GitHub request failures and incomplete pages stop generation. A missing

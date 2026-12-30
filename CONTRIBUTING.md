@@ -95,7 +95,8 @@ Pass a date such as `2026-12-28` to reproduce a dated build.
 
 1. Clone the repository
 1. Install the dependencies (look at the CI configuration for the most updated procedure)
-1. Update the changelog (and commit it afterwards): `bundle exec github_changelog_generator --all --next VERSION -o CHANGELOG.md`
+1. Replace `TAG` with the planned Git tag and preview pending changes in a separate file with `bundle exec github_changelog_generator --next TAG -o CHANGELOG.preview.md`.
+1. Use the preview to update the versioned entry in `CHANGELOG.md`. Preserve the migration notes and previous entries, review the diff and commit the changelog.
 1. Update the certification authority: `bundle exec rake update_ssl_ca_file`
 1. Push the changes and wait for the latest CI build to complete
 1. Bump the version, create a Git tag and commit the changes: `bundle exec bump pre --tag`

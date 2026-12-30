@@ -338,14 +338,17 @@ infer a bound. Use <code>--after TAG</code> explicitly to avoid duplicate entrie
 a missing tag, no matching tags, no entries to write, or a generation error.
 An explicit output file is replaced only after successful rendering and writing.
 Choose a regular file separate from the history, project file and CA bundle.
-Symbolic links are rejected as output. The final check and rename use a
-system lock that is released on exit, even after a forced termination.
-If the file changed during generation, review it and retry.
+Symbolic links are rejected as output. The generator locks an existing file
+for the final check and rename. The lock is released on exit, even after a
+forced termination. A new file is created with a hard link so a competing
+creation cannot be overwritten. If the file changed, review it and retry.
+Avoid simultaneous edits by programs that ignore file locks.
 Shell redirection can truncate a file before the program starts.</p>
 
-<p>Failed requests for required GitHub data and incomplete pages stop
-generation. If a closing event is absent or its referenced commit returns
-404, the issue's close time is used.</p>
+<p>Failed requests for required GitHub data, incomplete pages, inconsistent
+pagination and conflicting pull request merge dates stop generation before
+the output file is replaced. If a closing event is absent or its referenced
+commit returns 404, the issue's close time is used.</p>
 
 <h2 id="SEE-ALSO">SEE ALSO</h2>
 
