@@ -16,11 +16,6 @@ module GitHubChangelogGenerator
 
     before { allow(Generator).to receive(:new).and_return(generator) }
 
-    def deny_directory_open
-      allow(File).to receive(:open).and_call_original
-      allow(File).to receive(:open).with(".").and_raise(Errno::EACCES)
-    end
-
     def during_generation
       allow(generator).to receive(:compound_changelog) do
         yield
@@ -57,6 +52,28 @@ module GitHubChangelogGenerator
       expect(Dir.children(".")).to eq([path])
     end
 
+    it "does not overwrite a concurrent creation between the final check and publication" do
+      expect(File).to receive(:link).and_wrap_original do |link, source, destination|
+        File.write(destination, "other writer")
+        link.call(source, destination)
+      end
+      expect { ChangelogGenerator.new(args).run }.to raise_error(ChangelogGeneratorError, /changed during generation/)
+      expect(File.read(path)).to eq("other writer")
+      expect(Dir.children(".")).to eq([path])
+    end
+
+    it "respects the file lock of a writer without directory read access even when the directory is readable" do
+      File.write(path, "old")
+      command = ChangelogGenerator.new(args)
+      allow(command).to receive(:sleep)
+      File.open(path) do |writer|
+        expect(writer.flock(File::LOCK_EX | File::LOCK_NB)).to eq(0)
+        expect { command.run }.to raise_error(ChangelogGeneratorError, /locked/)
+      end
+      expect(File.read(path)).to eq("old")
+      expect(Dir.children(".")).to eq([path])
+    end
+
     it "does not recreate a file deleted during generation" do
       File.write(path, "old")
       during_generation { File.delete(path) }
@@ -64,12 +81,14 @@ module GitHubChangelogGenerator
       expect(Dir.children(".")).to be_empty
     end
 
-    it "rechecks the destination after waiting for the directory lock", unless: Gem.win_platform? do
+    it "rechecks the destination after waiting for the previous writer", unless: Gem.win_platform? do
+      File.write(path, "original")
       command = ChangelogGenerator.new(args)
-      File.open(".") do |writer|
+      File.open(path) do |writer|
         expect(writer.flock(File::LOCK_EX | File::LOCK_NB)).to eq(0)
         expect(command).to receive(:sleep).once do
-          File.write(path, "other run")
+          File.write("replacement", "other run")
+          File.rename("replacement", path)
           writer.flock(File::LOCK_UN)
         end
         expect { command.run }.to raise_error(ChangelogGeneratorError, /changed during generation/)
@@ -79,7 +98,8 @@ module GitHubChangelogGenerator
     end
 
     it "refuses a live writer and allows a retry when its descriptor closes" do
-      deny_directory_open
+      allow(File).to receive(:open).and_call_original
+      allow(File).to receive(:open).with(".").and_raise(Errno::EACCES)
       File.write(path, "old")
       command = ChangelogGenerator.new(args)
       File.open(path) do |writer|
@@ -129,25 +149,14 @@ module GitHubChangelogGenerator
     end
 
     it "can create the first output without a directory handle" do
-      deny_directory_open
+      allow(File).to receive(:open).and_call_original
+      expect(File).not_to receive(:open).with(".")
       expect { ChangelogGenerator.new(args).run }.to output(/Wrote/).to_stderr
       expect(File.read(path)).to eq("# Generated\n")
       expect(Dir.children(".")).to eq([path])
     end
 
-    it "never clobbers a concurrent first write without a directory handle" do
-      deny_directory_open
-      allow(File).to receive(:link).and_wrap_original do |link, source, destination|
-        File.write(destination, "another writer")
-        link.call(source, destination)
-      end
-      expect { ChangelogGenerator.new(args).run }.to raise_error(ChangelogGeneratorError, /changed during generation/)
-      expect(File.read(path)).to eq("another writer")
-      expect(Dir.children(".")).to eq([path])
-    end
-
     it "fails safely when the filesystem cannot publish a new file atomically" do
-      deny_directory_open
       allow(File).to receive(:link).and_raise(NotImplementedError)
       expect { ChangelogGenerator.new(args).run }.to raise_error(ChangelogGeneratorError, /safe output/)
       expect(Dir.children(".")).to be_empty

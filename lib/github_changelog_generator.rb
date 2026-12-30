@@ -48,17 +48,20 @@ module GitHubChangelogGenerator
     attr_reader :generator, :options
 
     def replace_output(temporary, path, original)
-      # A directory handle stays valid across renames and first writes.
-      # Hold it only for the final check and rename, never during a fetch.
-      lock = open_output_lock(path, original)
-      acquire_output_lock(lock) if lock
+      # Directory and file locks do not exclude each other. Every writer
+      # replacing an existing file must lock the same inode before checking it.
+      if original
+        lock = open_output_lock(path)
+        acquire_output_lock(lock)
+        raise ChangelogGeneratorError, OUTPUT_CHANGED unless File.identical?(lock, path)
+      end
 
       Parser.validate_output!(options)
       raise ChangelogGeneratorError, OUTPUT_CHANGED unless output_state(path) == original
 
-      # Without a directory handle or an existing file to lock, create the
-      # destination only if another writer has not already done so.
-      lock ? File.rename(temporary, path) : File.link(temporary, path)
+      # A hard link publishes the complete new file only if the name is
+      # still free, even when another writer creates it after the check.
+      original ? File.rename(temporary, path) : File.link(temporary, path)
     rescue Errno::EEXIST, Errno::ENOENT
       raise ChangelogGeneratorError, OUTPUT_CHANGED
     rescue NotImplementedError
@@ -67,8 +70,7 @@ module GitHubChangelogGenerator
       lock&.close
     end
 
-    # Briefly allow other files in the same directory to finish, without
-    # hanging indefinitely behind a lock held by an unrelated program.
+    # Wait briefly for another writer without holding a lock during a fetch.
     def acquire_output_lock(lock)
       acquired = 10.times.any? do |attempt|
         sleep(0.01 * attempt) unless attempt.zero?
@@ -77,17 +79,17 @@ module GitHubChangelogGenerator
       raise ChangelogGeneratorError, "Output is locked. Check for another writer and retry." unless acquired
     end
 
-    def open_output_lock(path, original)
-      File.open(File.dirname(path))
-    rescue Errno::EACCES, Errno::EISDIR
-      # Windows and write-only directories may not allow directory handles.
-      File.open(path, output_lock_flags) if original
+    def open_output_lock(path)
+      File.open(path, File::RDONLY | output_lock_flags)
+    rescue Errno::EACCES
+      # Opening a write-only target must not truncate it or create a new file.
+      File.open(path, File::WRONLY | output_lock_flags)
     end
 
     # Permit rename on Windows. Where available, guard against a symlink or
     # FIFO replacing the regular file between validation and open.
     def output_lock_flags
-      flags = File::RDONLY
+      flags = 0
       flags |= File::SHARE_DELETE if defined?(File::SHARE_DELETE)
       flags |= File::NOFOLLOW if defined?(File::NOFOLLOW)
       flags |= File::NONBLOCK if defined?(File::NONBLOCK)
