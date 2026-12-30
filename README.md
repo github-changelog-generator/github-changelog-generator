@@ -17,14 +17,16 @@
 
 ## Quick start
 
-**Release candidate 2.0.0.rc2.** These commands target this checkout.
-For the published 1.25.0 interface see the [previous README](https://github.com/github-changelog-generator/github-changelog-generator/blob/v1.25.0/README.md).
+**Release candidate 2.0.0.rc2.** For the stable 1.25.0 interface see the
+[previous README](https://github.com/github-changelog-generator/github-changelog-generator/blob/v1.25.0/README.md).
 
-Use Ruby 3.0 or later. Build and install the local gem in an isolated
-Ruby environment.
+Use Ruby 3.0 or later in an isolated Ruby environment. Download the gem from
+the [GitHub prerelease](https://github.com/github-changelog-generator/github-changelog-generator/releases/tag/v2.0.0.rc2)
+and verify its checksum, or build it from this checkout with
+`gem build github_changelog_generator.gemspec`. Run the following in the
+directory containing the gem.
 
 ```sh
-gem build github_changelog_generator.gemspec
 gem install ./github_changelog_generator-2.0.0.rc2.gem --no-document
 github_changelog_generator --version
 ```

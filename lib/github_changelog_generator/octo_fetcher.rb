@@ -146,8 +146,9 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
 
     # Fetch closed pull requests to obtain their merge metadata.
     # @param numbers [Array<Integer>, nil] Limit the lookup to these PR numbers.
+    # @param unmerged [Set<Integer>] Verify these PRs only on pages already needed.
     # @return [Array<Hash>] matching pull requests
-    def fetch_closed_pull_requests(numbers = nil)
+    def fetch_closed_pull_requests(numbers = nil, unmerged: Set.new)
       requested = numbers&.to_set
       return [] if requested && requested.empty?
 
@@ -155,7 +156,7 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       options = { state: "closed" }
 
       iterate_pages(client, "pull_requests", **options) do |new_pr|
-        new_pr.each { |record| add_pull_request!(pull_requests, record, requested) }
+        new_pr.each { |record| add_pull_request!(pull_requests, record, requested, unmerged) }
         print_in_same_line("Fetching merged dates... #{pull_requests.length}")
         break if requested && pull_requests.size == requested.size
       end
@@ -269,8 +270,10 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
 
     private
 
-    def add_pull_request!(pull_requests, record, requested)
+    def add_pull_request!(pull_requests, record, requested, unmerged)
       number = record[:number]
+      raise ChangelogGeneratorError, "Conflicting GitHub pull request merge data. Retry the request." if unmerged.include?(number) && !record[:merged_at].nil?
+
       return if requested && !requested.include?(number)
 
       data = record.to_hash

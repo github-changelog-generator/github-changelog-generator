@@ -143,18 +143,20 @@ module GitHubChangelogGenerator
 
     # Join issue records with merge dates while preserving their original order.
     def filter_merged_pull_requests(pull_requests)
-      # Some GitHub versions include merged_at in the issue list. Only
-      # an explicit null proves that a closed PR was never merged.
-      pull_requests = pull_requests.reject do |pr|
+      # An explicit null needs no lookup. Check it against any records
+      # already returned while looking up the remaining PRs.
+      unmerged, candidates = pull_requests.partition do |pr|
         details = pr["pull_request"]
         details.is_a?(Hash) && details.key?("merged_at") && details["merged_at"].nil?
       end
-      return pull_requests if pull_requests.empty?
+      return [] if candidates.empty?
 
       $stderr.print "Fetching merged dates...\r" if options[:verbose]
-      closed_by_number = @fetcher.fetch_closed_pull_requests(pull_requests.map { |pr| pr["number"] }).to_h { |pr| [pr["number"], pr] }
+      numbers = candidates.map { |pr| pr["number"] }
+      skipped = unmerged.to_set { |pr| pr["number"] }
+      closed_by_number = @fetcher.fetch_closed_pull_requests(numbers, unmerged: skipped).to_h { |pr| [pr["number"], pr] }
 
-      pull_requests.keep_if do |pr|
+      candidates.keep_if do |pr|
         closed = closed_by_number.fetch(pr["number"], pr)
         validate_merge_status!(pr["pull_request"], closed)
 
