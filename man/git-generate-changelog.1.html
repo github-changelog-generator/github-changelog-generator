@@ -338,9 +338,9 @@ infer a bound. Use <code>--after TAG</code> explicitly to avoid duplicate entrie
 a missing tag, no matching tags, no entries to write, or a generation error.
 An explicit output file is replaced only after successful rendering and writing.
 Choose a regular file separate from the history, project file and CA bundle.
-Symbolic links are rejected as output. The generator checks for concurrent
-edits and uses a temporary lock directory beside the output for the final
-check and rename. If the file changed during generation, review it and retry.
+Symbolic links are rejected as output. The final check and rename use a
+system lock that is released on exit, even after a forced termination.
+If the file changed during generation, review it and retry.
 Shell redirection can truncate a file before the program starts.</p>
 
 <p>Failed requests for required GitHub data and incomplete pages stop

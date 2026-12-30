@@ -50,8 +50,9 @@ Choose a regular output file separate from the history, active configuration
 and CA bundle. Symbolic links as output and hard links to inputs are rejected.
 Generation writes a temporary file in the destination directory and replaces
 the target only on success. If another process edits the file during
-generation, review the changes and retry. The final check uses a short-lived
-lock directory next to the destination. See [output handling](README.md#quick-start).
+generation, review the changes and retry. The operating system releases the
+lock when a writer exits. A leftover lock directory from a development build
+no longer blocks generation. See [output handling](README.md#quick-start).
 Use `-o` to protect existing files from shell redirection.
 
 Required GitHub request failures and incomplete pages stop generation. A missing

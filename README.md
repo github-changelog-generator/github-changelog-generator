@@ -50,11 +50,12 @@ You can use `-o -` to request stdout explicitly. Choose a regular file
 separate from the history, configuration and CA bundle. Output symlinks
 are rejected.
 
-If the output changes during generation, review the file and retry. For
-`-o CHANGELOG.md`, the generator briefly creates a `.CHANGELOG.md.lock`
-directory beside the file to coordinate the final check and rename. If a run
-was interrupted, remove the empty lock directory only after confirming that
-no other writer is active.
+If the output changes during generation, review the file and retry. The
+generator briefly locks the destination directory for the final check and
+rename. The operating system releases the lock even if the process is killed.
+No separate lock directory is created. On systems that cannot open the
+directory, the generator locks the existing file or uses a hard link to
+create a new file without overwriting a concurrent write.
 
 ## Selecting releases
 

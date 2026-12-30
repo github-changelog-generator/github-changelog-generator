@@ -16,6 +16,11 @@ module GitHubChangelogGenerator
 
     before { allow(Generator).to receive(:new).and_return(generator) }
 
+    def deny_directory_open
+      allow(File).to receive(:open).and_call_original
+      allow(File).to receive(:open).with(".").and_raise(Errno::EACCES)
+    end
+
     def during_generation
       allow(generator).to receive(:compound_changelog) do
         yield
@@ -59,18 +64,93 @@ module GitHubChangelogGenerator
       expect(Dir.children(".")).to be_empty
     end
 
-    it "leaves an existing lock and the output alone, and allows a later retry" do
-      File.write(path, "old")
-      Dir.mkdir(".CHANGELOG.md.lock")
+    it "rechecks the destination after waiting for the directory lock", unless: Gem.win_platform? do
       command = ChangelogGenerator.new(args)
-      expect { command.run }.to raise_error(ChangelogGeneratorError, /locked/)
-      expect(File.read(path)).to eq("old")
-      expect(Dir.children(".")).to contain_exactly(path, ".CHANGELOG.md.lock")
+      File.open(".") do |writer|
+        expect(writer.flock(File::LOCK_EX | File::LOCK_NB)).to eq(0)
+        expect(command).to receive(:sleep).once do
+          File.write(path, "other run")
+          writer.flock(File::LOCK_UN)
+        end
+        expect { command.run }.to raise_error(ChangelogGeneratorError, /changed during generation/)
+      end
+      expect(File.read(path)).to eq("other run")
+      expect(Dir.children(".")).to eq([path])
+    end
 
-      Dir.rmdir(".CHANGELOG.md.lock")
+    it "refuses a live writer and allows a retry when its descriptor closes" do
+      deny_directory_open
+      File.write(path, "old")
+      command = ChangelogGenerator.new(args)
+      File.open(path) do |writer|
+        expect(writer.flock(File::LOCK_EX | File::LOCK_NB)).to eq(0)
+        expect { command.run }.to raise_error(ChangelogGeneratorError, /locked/)
+        expect(Dir.children(".")).to eq([path])
+      end
+      expect(File.read(path)).to eq("old")
+
       expect { command.run }.to output(/Wrote/).to_stderr
       expect(File.read(path)).to eq("# Generated\n")
+    end
+
+    it "allows the next writer after a process is killed immediately after rename", if: Process.respond_to?(:fork) do
+      File.write(path, "old")
+      pid = Process.fork do
+        allow(File).to receive(:rename).and_wrap_original do |rename, source, destination|
+          rename.call(source, destination)
+          Process.kill("KILL", Process.pid)
+        end
+        ChangelogGenerator.new(args).run
+        exit! 1
+      end
+      expect(Process.wait2(pid).last.termsig).to eq(Signal.list.fetch("KILL"))
+      expect(File.read(path)).to eq("# Generated\n")
       expect(Dir.children(".")).to eq([path])
+
+      allow(generator).to receive(:compound_changelog).and_return("# Retry\n")
+      expect { ChangelogGenerator.new(args).run }.to output(/Wrote/).to_stderr
+      expect(File.read(path)).to eq("# Retry\n")
+    end
+
+    it "ignores a leftover lock directory without deleting it" do
+      Dir.mkdir(".CHANGELOG.md.lock")
+      expect { ChangelogGenerator.new(args).run }.to output(/Wrote/).to_stderr
+      expect(File.read(path)).to eq("# Generated\n")
+      expect(Dir.children(".")).to contain_exactly(path, ".CHANGELOG.md.lock")
+    end
+
+    it "can replace a write-only file without reading it", unless: Gem.win_platform? do
+      File.write(path, "old")
+      File.chmod(0o200, path)
+      expect { ChangelogGenerator.new(args).run }.to output(/Wrote/).to_stderr
+      expect(File.stat(path).mode & 0o777).to eq(0o200)
+      File.chmod(0o600, path)
+      expect(File.read(path)).to eq("# Generated\n")
+    end
+
+    it "can create the first output without a directory handle" do
+      deny_directory_open
+      expect { ChangelogGenerator.new(args).run }.to output(/Wrote/).to_stderr
+      expect(File.read(path)).to eq("# Generated\n")
+      expect(Dir.children(".")).to eq([path])
+    end
+
+    it "never clobbers a concurrent first write without a directory handle" do
+      deny_directory_open
+      allow(File).to receive(:link).and_wrap_original do |link, source, destination|
+        File.write(destination, "another writer")
+        link.call(source, destination)
+      end
+      expect { ChangelogGenerator.new(args).run }.to raise_error(ChangelogGeneratorError, /changed during generation/)
+      expect(File.read(path)).to eq("another writer")
+      expect(Dir.children(".")).to eq([path])
+    end
+
+    it "fails safely when the filesystem cannot publish a new file atomically" do
+      deny_directory_open
+      allow(File).to receive(:link).and_raise(NotImplementedError)
+      expect { ChangelogGenerator.new(args).run }.to raise_error(ChangelogGeneratorError, /safe output/)
+      expect(Dir.children(".")).to be_empty
     end
 
     it "leaves the old file intact if syncing the temporary file fails" do
