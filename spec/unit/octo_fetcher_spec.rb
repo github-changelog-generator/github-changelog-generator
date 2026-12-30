@@ -432,12 +432,12 @@ describe GitHubChangelogGenerator::OctoFetcher do
       allow(client).to receive(:issues).with(anything, hash_including(page: 2)) do
         sleep 0.01
         completed << 2
-        last_response = instance_double(Sawyer::Response, status: 200, data: [closed_issue(2)])
+        last_response = instance_double(Sawyer::Response, status: 200, data: [closed_issue(2)], rels: { next: last_page, last: last_page })
         last_response.data
       end
       allow(client).to receive(:issues).with(anything, hash_including(page: 3)) do
         completed << 3
-        last_response = instance_double(Sawyer::Response, status: 200, data: [closed_issue(3)])
+        last_response = instance_double(Sawyer::Response, status: 200, data: [closed_issue(3)], rels: {})
         last_response.data
       end
 

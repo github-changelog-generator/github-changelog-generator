@@ -155,15 +155,23 @@ module GitHubChangelogGenerator
       closed_by_number = @fetcher.fetch_closed_pull_requests(pull_requests.map { |pr| pr["number"] }).to_h { |pr| [pr["number"], pr] }
 
       pull_requests.keep_if do |pr|
-        # A missing record or field does not establish that the PR was closed
-        # without merging. Only an explicit null merged_at establishes that.
         closed = closed_by_number.fetch(pr["number"], pr)
-        raise ChangelogGeneratorError, "Incomplete GitHub pull request data. Retry the request." unless closed.key?("merged_at")
+        validate_merge_status!(pr["pull_request"], closed)
 
         pr["merged_at"] = closed["merged_at"]
         pr["merge_commit_sha"] = closed["merge_commit_sha"]
         !pr["merged_at"].nil?
       end
+    end
+
+    private
+
+    def validate_merge_status!(details, closed)
+      raise ChangelogGeneratorError, "Incomplete GitHub pull request data. Retry the request." unless closed.key?("merged_at")
+      return unless details.is_a?(Hash) && details.key?("merged_at")
+      return if details["merged_at"] == closed["merged_at"]
+
+      raise ChangelogGeneratorError, "Conflicting GitHub pull request merge data. Retry the request."
     end
   end
 end

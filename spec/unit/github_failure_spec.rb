@@ -32,6 +32,21 @@ module GitHubChangelogGenerator
       expect(Dir.children(".")).to eq(["out.md"])
     end
 
+    def expect_cli_failure(message)
+      expect do
+        expect { CLI.run(args) }.to raise_error(SystemExit) { |error| expect(error.status).to eq(1) }
+      end.to output("").to_stdout.and output(message).to_stderr
+      expect(File.binread("out.md")).to eq("previous\n")
+      expect(Dir.children(".")).to eq(["out.md"])
+    end
+
+    def numbered_issues(page, records, link: nil)
+      headers = { "Content-Type" => "application/json" }
+      headers["Link"] = link if link
+      stub_request(:get, "#{base}/issues").with(query: hash_including("page" => page.to_s))
+                                          .to_return(status: 200, body: JSON.generate(records), headers: headers)
+    end
+
     before do
       File.binwrite("out.md", "previous\n")
       respond_with("tags", [{ name: "v1", commit: { sha: sha } }])
@@ -110,6 +125,34 @@ module GitHubChangelogGenerator
       expect_failure(/pull request/i)
     end
 
+    it "does not silently drop a merged PR when the pulls endpoint reports it as unmerged" do
+      respond_with("issues", [issue, pull.merge(title: "Merged fix", pull_request: { merged_at: date })])
+      respond_with("pulls", [{ number: 2, merged_at: nil }])
+      expect_failure(/conflicting.*pull request/i)
+      expect_cli_failure(/conflicting.*pull request/i)
+    end
+
+    it "requires both merge timestamps to describe the same instant" do
+      respond_with("issues", [issue, pull.merge(title: "Merged fix", pull_request: { merged_at: date })])
+      respond_with("issues/2/events", [])
+      respond_with("pulls", [{ number: 2, merged_at: "2026-01-02T00:00:00Z", merge_commit_sha: sha }])
+      expect_failure(/conflicting.*pull request/i)
+
+      respond_with("pulls", [{ number: 2, merged_at: date, merge_commit_sha: sha }])
+      expect { ChangelogGenerator.new(args).run }.to output(/Wrote/).to_stderr
+      expect(File.read("out.md")).to include("A fix", "Merged fix")
+    end
+
+    it "rejects contradictory reports of the same PR in either order on one page" do
+      respond_with("issues", [issue, pull])
+      merged = { number: 2, merged_at: date, merge_commit_sha: sha }
+      declined = { number: 2, merged_at: nil }
+      [[merged, declined], [declined, merged]].each do |records|
+        respond_with("pulls", records)
+        expect_failure(/conflicting.*pull request/i)
+      end
+    end
+
     it "rejects a partial HTTP response even if the first page looks usable" do
       respond_with("issues", [issue], status: 206)
       expect_failure(/issues/)
@@ -120,6 +163,43 @@ module GitHubChangelogGenerator
       stub_request(:get, "#{base}/issues").with(query: hash_including("page" => "2"))
                                           .to_return(status: 200, body: "null", headers: { "Content-Type" => "application/json" })
       expect_failure(/issues/)
+    end
+
+    it "rejects a growing last page instead of writing only 200 of 201 issues" do
+      records = (1..201).map { |n| issue.merge(number: n, milestone: { state: "closed", title: "v1" }) }
+      respond_with("issues", records.first(100), link: %(<#{base}/issues?page=2>; rel="next", <#{base}/issues?page=2>; rel="last"))
+      numbered_issues(2, records[100, 100], link: %(<#{base}/issues?page=3>; rel="next", <#{base}/issues?page=3>; rel="last"))
+      numbered_issues(3, records.last(1))
+      expect_failure(/pagination.*issues/)
+      expect_cli_failure(/pagination.*issues/)
+    end
+
+    it "rejects a next link past the final parallel page even without a new last link" do
+      respond_with("issues", [issue], link: %(<#{base}/issues?page=2>; rel="last"))
+      numbered_issues(2, [issue.merge(number: 3)], link: %(<#{base}/issues?page=3>; rel="next"))
+      respond_with("issues/3/events", [])
+      expect_failure(/pagination.*issues/)
+    end
+
+    it "rejects a changed boundary on an intermediate parallel page" do
+      respond_with("issues", [issue], link: %(<#{base}/issues?page=3>; rel="last"))
+      numbered_issues(2, [issue.merge(number: 3)], link: %(<#{base}/issues?page=2>; rel="last"))
+      numbered_issues(3, [issue.merge(number: 4)])
+      respond_with("issues/3/events", [])
+      respond_with("issues/4/events", [])
+      expect_failure(/pagination.*issues/)
+    end
+
+    it "checks a parallel page's next link even when the last page number is unchanged" do
+      respond_with("issues", [issue], link: %(<#{base}/issues?page=3>; rel="last"))
+      numbered_issues(2, [issue.merge(number: 3)], link: %(<#{base}/issues?page=4>; rel="next", <#{base}/issues?page=3>; rel="last"))
+      numbered_issues(3, [issue.merge(number: 4)])
+      expect_failure(/pagination.*issues/)
+    end
+
+    it "distinguishes an empty collection from an empty first page with a continuation" do
+      respond_with("issues", [], link: %(<#{base}/issues?page=2>; rel="next", <#{base}/issues?page=2>; rel="last"))
+      expect_failure(/pagination.*issues/)
     end
 
     it "rejects an invalid events response instead of treating it as no closing event" do
@@ -188,6 +268,32 @@ module GitHubChangelogGenerator
                    link: %(<#{base}/issues/1/events?page=3>; rel="last", <#{base}/issues/1/events?page=2>; rel="next"))
       respond_with("issues/1/events?page=2", [{ event: "labeled" }])
       expect_failure(/pagination/)
+    end
+
+    it "honors a last link first seen on a later events page even when next is missing" do
+      respond_with("issues/1/events", [{ event: "labeled" }], link: %(<#{base}/issues/1/events?page=2>; rel="next"))
+      respond_with("issues/1/events?page=2", [{ event: "unlabeled" }], link: %(<#{base}/issues/1/events?page=3>; rel="last"))
+      respond_with("issues/1/events?page=3", [{ event: "closed", commit_id: sha }])
+      expect_failure(/pagination.*issue_events/)
+      expect_cli_failure(/pagination.*issue_events/)
+    end
+
+    it "remembers a late last link across pages that omit it" do
+      respond_with("issues/1/events", [{ event: "labeled" }], link: %(<#{base}/issues/1/events?page=2>; rel="next"))
+      respond_with("issues/1/events?page=2", [{ event: "unlabeled" }],
+                   link: %(<#{base}/issues/1/events?page=3>; rel="next", <#{base}/issues/1/events?page=4>; rel="last"))
+      respond_with("issues/1/events?page=3", [{ event: "labeled" }])
+      expect_failure(/pagination.*issue_events/)
+    end
+
+    it "accepts a complete chain when the first page only supplies a cursor" do
+      respond_with("issues/1/events", [{ event: "labeled" }], link: %(<#{base}/issues/1/events?after=abc>; rel="next"))
+      respond_with("issues/1/events?after=abc", [{ event: "unlabeled" }],
+                   link: %(<#{base}/issues/1/events?page=3>; rel="next", <#{base}/issues/1/events?page=3>; rel="last"))
+      last = respond_with("issues/1/events?page=3", [{ event: "closed", commit_id: sha }])
+      expect { ChangelogGenerator.new(args).run }.to output(/Wrote/).to_stderr
+      expect(last).to have_been_requested.once
+      expect(File.read("out.md")).to include("A fix")
     end
 
     it "does not follow a skipped, repeated or off-site events page" do

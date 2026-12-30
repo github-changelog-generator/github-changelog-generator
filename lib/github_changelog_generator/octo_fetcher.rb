@@ -148,25 +148,21 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
     # @param numbers [Array<Integer>, nil] Limit the lookup to these PR numbers.
     # @return [Array<Hash>] matching pull requests
     def fetch_closed_pull_requests(numbers = nil)
-      remaining = numbers&.to_set
-      return [] if remaining && remaining.empty?
+      requested = numbers&.to_set
+      return [] if requested && requested.empty?
 
-      pull_requests = []
+      pull_requests = {}
       options = { state: "closed" }
 
       iterate_pages(client, "pull_requests", **options) do |new_pr|
-        new_pr.each do |record|
-          next if remaining && !remaining.delete?(record[:number])
-
-          pull_requests << read_pull_request(record, metadata_only: !remaining.nil?)
-        end
+        new_pr.each { |record| add_pull_request!(pull_requests, record, requested) }
         print_in_same_line("Fetching merged dates... #{pull_requests.length}")
-        break if remaining && remaining.empty?
+        break if requested && pull_requests.size == requested.size
       end
       print_empty_line
 
       Helper.log.info "Pull Request count: #{pull_requests.count}" if @options[:verbose]
-      pull_requests
+      pull_requests.values
     end
 
     # Fetch event for all issues and add them to 'events'
@@ -273,12 +269,20 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
 
     private
 
-    def read_pull_request(record, metadata_only:)
+    def add_pull_request!(pull_requests, record, requested)
+      number = record[:number]
+      return if requested && !requested.include?(number)
+
       data = record.to_hash
-      data = data.slice(:number, :merged_at, :merge_commit_sha) if metadata_only
+      data = data.slice(:number, :merged_at, :merge_commit_sha) if requested
       pull = stringify_keys_deep(data)
       validate_pull!(pull)
-      pull
+
+      # Do not let response order decide whether a PR was merged.
+      previous = pull_requests[number]
+      raise ChangelogGeneratorError, "Conflicting GitHub pull request data. Retry the request." if previous && previous != pull
+
+      pull_requests[number] = pull
     end
 
     def separate_issues_and_pulls(records)
@@ -462,27 +466,49 @@ Make sure, that you push tags to remote repo via 'git push --tags'"
       raise ChangelogGeneratorError, "Invalid GitHub pagination for #{method}.", cause: nil
     end
 
+    # A later response can be the first to advertise a last page. Once
+    # advertised, that boundary must hold even if a page omits the link.
+    def page_limit(links, method, number, known_last)
+      last = last_page_number(links[:last], method)
+      raise ChangelogGeneratorError, "Changed GitHub pagination for #{method}. Retry the request." if last && known_last && last != known_last
+
+      last ||= known_last
+      return last unless last && (number > last || (number == last && links[:next]))
+
+      raise ChangelogGeneratorError, "Invalid GitHub pagination for #{method}. Retry the request."
+    end
+
+    def read_page(response, method, number, known_last, seen)
+      records = checked_page(response, method, first: number == 1)
+      last = page_limit(response.rels, method, number, known_last)
+      link = response.rels[:next]
+      validate_next_page!(link, number + 1, seen, method) if link
+      raise ChangelogGeneratorError, "Incomplete GitHub pagination for #{method}." if records.empty? && (link || last.to_i > 1)
+
+      [records, last]
+    end
+
     def iterate_pages(client, method, *arguments, parallel: false, **options, &block)
       arguments.unshift(user_project) unless method == "get"
       options = DEFAULT_REQUEST_OPTIONS.merge(options)
       check_github_response { client.send(method, *arguments, **options) }
       response = client.last_response
-      yield checked_page(response, method, first: true)
+      seen = Set.new
+      first, last_page = read_page(response, method, 1, nil, seen)
+      yield first
 
-      last_page = last_page_number(response.rels[:last], method)
       if parallel && last_page
         parallel_requests(2..last_page, batch_size: PAGE_BATCH_SIZE, on_result: block) do |page|
           check_github_response { client.send(method, *arguments, page: page, **options) }
-          checked_page(client.last_response, method)
+          read_page(client.last_response, method, page, last_page, seen).first
         end
       else
         count = 1
-        seen = Set.new
         while (link = response.rels[:next])
-          validate_next_page!(link, count + 1, seen, method)
           response = check_github_response { link.get }
-          yield checked_page(response, method)
           count += 1
+          records, last_page = read_page(response, method, count, last_page, seen)
+          yield records
         end
         raise ChangelogGeneratorError, "Incomplete GitHub pagination for #{method}." if last_page && count < last_page
       end
